@@ -28,3 +28,11 @@ framework:
             limit: 10
             interval: '15 minutes'
             cache_pool: cms.gate_limiter.cache
+        # The messages the editor may send to the assistant in an hour: a
+        # burst of questions fits, a loop that spends the subscription does
+        # not.
+        cms_assistant:
+            policy: sliding_window
+            limit: 30
+            interval: '1 hour'
+            cache_pool: cms.assistant_limiter.cache

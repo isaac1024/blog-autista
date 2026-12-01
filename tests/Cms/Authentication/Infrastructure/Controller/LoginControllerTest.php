@@ -26,7 +26,7 @@ final class LoginControllerTest extends CmsWebTestCase
         $client = self::createLoginClient();
 
         $client->request('GET', 'http://cms.blogautista.localhost/login');
-        $client->submitForm('Sign in', [
+        $client->submitForm('Entrar', [
             '_username' => 'admin',
             '_password' => 'wrong-password',
         ]);
@@ -42,7 +42,7 @@ final class LoginControllerTest extends CmsWebTestCase
         $client->request('GET', 'http://cms.blogautista.localhost/login');
 
         for ($attempt = 1; $attempt <= 6; ++$attempt) {
-            $client->submitForm('Sign in', [
+            $client->submitForm('Entrar', [
                 '_username' => 'throttled-admin',
                 '_password' => 'wrong-password',
             ]);
@@ -85,7 +85,7 @@ final class LoginControllerTest extends CmsWebTestCase
     private function signIn(KernelBrowser $client, string $password): void
     {
         $client->request('GET', 'http://cms.blogautista.localhost/login');
-        $client->submitForm('Sign in', ['_username' => 'admin', '_password' => $password]);
+        $client->submitForm('Entrar', ['_username' => 'admin', '_password' => $password]);
     }
 
     /**

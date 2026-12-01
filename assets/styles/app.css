@@ -13,6 +13,8 @@
 /* The heights and widths of the charts, in whole percent: a style attribute would break the content security policy. */
 @source inline("h-[{0..100}%]");
 @source inline("w-[{0..100}%]");
+/* The panel of the assistant drags its width in these steps. */
+@source inline("w-[{18..40}rem]");
 
 @font-face {
     font-family: "Atkinson Hyperlegible Next";

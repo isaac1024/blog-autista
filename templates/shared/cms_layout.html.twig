@@ -26,6 +26,8 @@
     <circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
 {% elseif name == 'visits' %}
     <path d="M4 20.5h16M7 16.5v-5M12 16.5v-9M17 16.5v-12" />
+{% elseif name == 'assistant' %}
+    <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" />
 {% elseif name == 'logout' %}
     <path d="M10 20.5H6a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2h4M16 16.5l4.5-4.5L16 7.5M20.5 12H9.5" />
 {% endif %}
@@ -61,6 +63,17 @@
             <li>{{ _self.item('cms.nav.visits'|trans, path('cms_analytics'), 'visits', currentRoute starts with 'cms_analytics') }}</li>
         </ul>
     </div>
+    <div>
+        <p class="m-0 mb-2 px-3 text-[0.875rem] font-bold text-muted">{{ 'cms.nav.tools'|trans }}</p>
+        <ul class="m-0 flex list-none flex-col gap-1 p-0">
+            <li>
+                <button class="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-control border-l-4 border-transparent px-3 py-2 text-left text-text hover:bg-bg aria-expanded:border-accent aria-expanded:bg-accent-soft aria-expanded:font-bold forced-colors:border-[CanvasText]" type="button" data-assistant-target="toggle" data-action="assistant#toggle" aria-controls="assistant-panel" aria-expanded="false">
+                    {{ _self.icon('assistant') }}
+                    <span>{{ 'cms.assistant.open'|trans }}</span>
+                </button>
+            </li>
+        </ul>
+    </div>
 </div>
 {% endmacro %}
 
@@ -79,7 +92,7 @@
 {% block regions %}
 {% set currentRoute = app.request.attributes.get('_route') %}
     <a class="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-60 focus:bg-accent focus:px-4 focus:py-3 focus:font-bold focus:text-on-accent" href="#main">{{ 'ui.skip_to_content'|trans }}</a>
-    <div class="flex flex-1 flex-col md:flex-row">
+    <div class="flex flex-1 flex-col md:flex-row" data-controller="assistant">
         <aside class="relative flex flex-wrap items-center justify-between gap-4 border-b border-divider bg-surface px-[clamp(1rem,4vw,1.5rem)] py-3 md:sticky md:top-0 md:h-dvh md:w-72 md:flex-none md:flex-col md:flex-nowrap md:items-stretch md:justify-start md:gap-8 md:border-b-0 md:border-r md:px-4 md:py-6">
             <twig:Shared:Brand brand="CMS" :homeUrl="path('cms_home')" class="px-1 text-lg md:px-3" />
 
@@ -120,6 +133,45 @@
         <div class="flex min-w-0 flex-1 flex-col">
 {{ parent() }}
         </div>
+{% set assistantKind = null %}
+{% set assistantForm = null %}
+{% if currentRoute == 'cms_posts_edit' %}
+    {% set assistantKind = 'post' %}
+    {% set assistantForm = 'post-form' %}
+{% elseif currentRoute == 'cms_pages_edit' %}
+    {% set assistantKind = 'page' %}
+    {% set assistantForm = 'page-form' %}
+{% elseif currentRoute == 'cms_images_edit' %}
+    {% set assistantKind = 'image' %}
+    {% set assistantForm = 'image-form' %}
+{% elseif currentRoute == 'cms_terms_edit' %}
+    {% set assistantKind = app.request.attributes.get('taxonomy') == 'tags' ? 'tag' : 'section' %}
+    {% set assistantForm = 'term-form' %}
+{% elseif currentRoute == 'cms_authors_edit' %}
+    {% set assistantKind = 'author' %}
+    {% set assistantForm = 'author-form' %}
+{% elseif currentRoute == 'cms_externals_edit' %}
+    {% set assistantKind = 'external' %}
+    {% set assistantForm = 'external-form' %}
+{% endif %}
+{% set assistantSuggestions = {
+    post: ['review', 'spelling', 'meta', 'image'],
+    page: ['review', 'spelling', 'meta', 'image'],
+    image: ['alt', 'caption', 'review'],
+    section: ['name', 'meta', 'review'],
+    tag: ['name', 'meta', 'review'],
+    author: ['bio', 'meta', 'review'],
+    external: ['summary', 'title', 'review'],
+    general: ['next', 'angles', 'tone'],
+}[assistantKind ?? 'general'] %}
+        <twig:Shared:Assistant
+            endpoint="{{ path('cms_assistant_chat') }}"
+            csrfToken="{{ csrf_token('cms_assistant_chat') }}"
+            resource="{{ assistantKind is null ? null : assistantKind ~ ':' ~ app.request.attributes.get('id') }}"
+            formId="{{ assistantForm }}"
+            context="{{ 'cms.assistant.context.' ~ (assistantKind ?? 'general') }}"
+            :suggestions="assistantSuggestions|map(key => {label: 'cms.assistant.suggestions.' ~ key, prompt: 'cms.assistant.prompts.' ~ key})"
+        />
     </div>
 {% endblock %}
 

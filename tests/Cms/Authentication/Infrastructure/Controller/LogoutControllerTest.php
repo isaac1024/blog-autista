@@ -14,7 +14,7 @@ final class LogoutControllerTest extends CmsWebTestCase
         $client = self::createLoginClient();
 
         $client->request('GET', 'http://cms.blogautista.localhost/login');
-        $client->submitForm('Sign in', [
+        $client->submitForm('Entrar', [
             '_username' => 'admin',
             '_password' => 'admin',
         ]);

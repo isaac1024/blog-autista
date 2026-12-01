@@ -1,0 +1,52 @@
+{#
+    The assistant panel of the CMS. It is closed until its button in the
+    sidebar opens it: a column on wide screens and a drawer over the page on
+    the narrow ones. The controller of the layout restores the conversation
+    of the resource it is about, if there is one.
+#}
+<div id="assistant-backdrop" data-assistant-target="backdrop" data-action="click->assistant#closePanel" aria-hidden="true" class="fixed inset-0 z-40 hidden bg-black/40 xl:hidden"></div>
+<aside id="assistant-panel" data-assistant-target="panel" data-assistant-endpoint="{{ endpoint }}" data-assistant-csrf="{{ csrfToken }}" data-assistant-resource="{{ resource ?? '' }}" data-assistant-form="{{ formId ?? '' }}" data-assistant-labels="{{ this.labels|json_encode|e('html_attr') }}" class="fixed inset-y-0 right-0 z-50 hidden w-[min(100%,24rem)] flex-none flex-col overflow-hidden border-l border-divider bg-surface shadow-card xl:sticky xl:top-0 xl:z-auto xl:h-dvh" aria-labelledby="assistant-title">
+    <div class="absolute inset-y-0 left-0 z-10 hidden w-2 cursor-col-resize items-center justify-center bg-divider hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent xl:flex" role="separator" aria-orientation="vertical" aria-label="{{ 'cms.assistant.resize'|trans }}" aria-valuemin="18" aria-valuemax="40" aria-valuenow="24" tabindex="0" data-assistant-target="resizer" data-action="pointerdown->assistant#startResize keydown->assistant#resizeKey"></div>
+    <div class="flex items-start gap-3 border-b border-divider p-4">
+        <div class="min-w-0 flex-1">
+            <h2 class="m-0 flex items-center gap-2 text-lg font-bold leading-tight text-text" id="assistant-title">
+                <svg class="h-5 w-5 flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" />
+                </svg>
+                {{ 'cms.assistant.title'|trans }}
+            </h2>
+            <p class="m-0 text-[0.9375rem] text-muted">{{ this.contextLabel }}</p>
+        </div>
+        <button class="flex min-h-11 cursor-pointer items-center rounded-control border border-border bg-bg px-3 text-[0.9375rem] font-bold text-text hover:border-accent hover:text-accent" type="button" data-action="assistant#newChat">{{ 'cms.assistant.new_chat'|trans }}</button>
+        <button class="flex h-11 w-11 flex-none cursor-pointer items-center justify-center rounded-control border border-border bg-bg text-text hover:border-accent hover:text-accent" type="button" data-action="click->assistant#closePanel">
+            <span class="sr-only">{{ 'cms.assistant.close'|trans }}</span>
+            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+    </div>
+
+    <div class="min-h-0 flex-1 overflow-y-auto p-4" data-assistant-target="scroll">
+        <div class="flex flex-col gap-4" data-assistant-target="empty">
+            <p class="m-0 text-[1rem] text-muted">{{ 'cms.assistant.intro'|trans }}</p>
+            <div class="flex flex-col gap-2">
+{% for suggestion in this.suggestions %}
+                <button class="cursor-pointer rounded-control border border-border bg-bg px-3 py-2 text-left text-[1rem] text-text hover:border-accent hover:text-accent" type="button" data-action="assistant#useSuggestion" data-assistant-prompt="{{ suggestion.prompt }}">{{ suggestion.label }}</button>
+{% endfor %}
+            </div>
+        </div>
+        <ol class="m-0 flex list-none flex-col gap-4 p-0" data-assistant-target="messages"></ol>
+        <p class="m-0 mt-4 min-h-6 text-[0.9375rem] text-muted" role="status" aria-live="polite" data-assistant-target="status"></p>
+    </div>
+
+    <form class="flex flex-col gap-2 border-t border-divider p-4" data-action="assistant#send">
+        <label class="sr-only" for="assistant-input">{{ 'cms.assistant.placeholder'|trans }}</label>
+        <textarea class="min-h-24 w-full resize-y rounded-control border border-border bg-bg px-3 py-2 text-[1rem] text-text focus-visible:border-accent" id="assistant-input" data-assistant-target="input" data-action="keydown->assistant#sendOnEnter" rows="2" maxlength="4000" placeholder="{{ 'cms.assistant.placeholder'|trans }}"></textarea>
+        <div class="flex flex-wrap items-end justify-between gap-2">
+            <p class="m-0 max-w-[60%] text-[0.875rem] text-muted">{{ 'cms.assistant.hint'|trans }}</p>
+            <div class="flex gap-2">
+                <button class="min-h-11 cursor-pointer rounded-control border border-border bg-bg px-3 text-[0.9375rem] font-bold text-text hover:border-accent hover:text-accent" type="button" data-assistant-target="stop" data-action="assistant#stop" hidden>{{ 'cms.assistant.stop'|trans }}</button>
+                <button class="min-h-11 cursor-pointer rounded-control border border-accent bg-accent px-4 text-[0.9375rem] font-bold text-on-accent hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60" type="submit" data-assistant-target="send">{{ 'cms.assistant.send'|trans }}</button>
+            </div>
+        </div>
+        <p class="m-0 text-[0.8125rem] text-muted">{{ 'cms.assistant.privacy'|trans }}</p>
+    </form>
+</aside>

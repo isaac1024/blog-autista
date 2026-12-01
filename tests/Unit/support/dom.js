@@ -46,11 +46,12 @@ export const settle = () => new Promise((resolve) => { setTimeout(resolve, 0); }
  *
  * @param {string} markup
  * @param {Record<string, unknown>} controllers By identifier.
- * @param {{url?: string, settings?: Record<string, unknown>}} [options] The
- *     address of the page, and settings of happy-dom's, such as the device
- *     or a canvas adapter.
+ * @param {{url?: string, settings?: Record<string, unknown>, before?: (window: Window) => void}} [options] The
+ *     address of the page, settings of happy-dom's, such as the device
+ *     or a canvas adapter, and what to do before the controllers connect,
+ *     such as filling the storage they read.
  */
-export const mount = async (markup, controllers, { url = 'https://blog.test/', settings = {} } = {}) => {
+export const mount = async (markup, controllers, { url = 'https://blog.test/', settings = {}, before = () => {} } = {}) => {
     await close();
     const window = new Window({
         url,
@@ -78,6 +79,7 @@ export const mount = async (markup, controllers, { url = 'https://blog.test/', s
     // What a listener of the page throws, happy-dom reports instead.
     window.addEventListener('error', (event) => { errors.push(event.error ?? event.message); });
     current = { window, application, identifiers: Object.keys(controllers), errors };
+    before(window);
     await application.start();
 
     for (const [identifier, controller] of Object.entries(controllers)) {

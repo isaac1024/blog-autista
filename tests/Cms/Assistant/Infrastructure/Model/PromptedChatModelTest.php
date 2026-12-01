@@ -1,0 +1,55 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Cms\Tests\Assistant\Infrastructure\Model;
+
+use Cms\Assistant\Infrastructure\Model\ActionExtractor;
+use Cms\Assistant\Infrastructure\Model\PromptedChatModel;
+use Cms\Assistant\Infrastructure\Prompt\ContentOutline;
+use Cms\Assistant\Infrastructure\Prompt\PromptBuilder;
+use Cms\Tests\Assistant\Domain\ConversationMother;
+use Cms\Tests\Assistant\Infrastructure\Context\FixedBlogContext;
+use Cms\Tests\Assistant\Infrastructure\Image\FixedResourceImage;
+use Cms\Tests\Assistant\Infrastructure\Prompt\RecordingSystemPrompt;
+use PHPUnit\Framework\TestCase;
+
+final class PromptedChatModelTest extends TestCase
+{
+    public function testItPutsThePromptBeforeTheConversationAndReadsTheActionsOfTheAnswer(): void
+    {
+        $text = new RecordingTextModel();
+        $model = new PromptedChatModel(
+            $text,
+            new PromptBuilder(new RecordingSystemPrompt(), new FixedBlogContext(), new FixedResourceImage('/tmp/image.webp'), new ContentOutline()),
+            new ActionExtractor(),
+        );
+
+        $answer = $model->reply(ConversationMother::image());
+
+        self::assertSame('He revisado la imagen.', $answer->text);
+        self::assertCount(1, $answer->actions);
+        self::assertSame('alt', $answer->actions[0]['field'] ?? null);
+        self::assertSame('Un gato negro', $answer->actions[0]['value'] ?? null);
+        self::assertSame('Blog: blog autista'."\n".'[0] Párrafo: «El gato»', $text->system);
+        self::assertSame('/tmp/image.webp', $text->image);
+        self::assertCount(1, $text->messages);
+        self::assertSame('Revisa la imagen.', $text->messages[0]->content);
+    }
+
+    public function testItAsksTheModelWithTheBlogAloneInTheGeneralChat(): void
+    {
+        $text = new RecordingTextModel();
+        $model = new PromptedChatModel(
+            $text,
+            new PromptBuilder(new RecordingSystemPrompt(), new FixedBlogContext(), new FixedResourceImage(null), new ContentOutline()),
+            new ActionExtractor(),
+        );
+
+        $answer = $model->reply(ConversationMother::general());
+
+        self::assertSame('He revisado la imagen.', $answer->text);
+        self::assertSame('Blog: blog autista', $text->system);
+        self::assertNull($text->image);
+    }
+}

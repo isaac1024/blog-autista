@@ -384,7 +384,33 @@ export default class extends BaseController {
         this.refreshControls();
         this.refreshCount();
         this.lookUp();
+        this.element.addEventListener('rich-text:set-content', this.setExternalContent);
     }
+
+    /**
+     * Replaces the document with the one the assistant prepared, as its
+     * panel asks once the editor chooses to apply the corrections.
+     *
+     * @param {Event} event
+     */
+    setExternalContent = (event) => {
+        if (!(event instanceof CustomEvent)) {
+            return;
+        }
+
+        const detail = /** @type {{content?: unknown}} */ (event.detail);
+
+        if (typeof detail.content !== 'string') {
+            return;
+        }
+
+        try {
+            this.editor.commands.setContent(JSON.parse(detail.content));
+            this.editor.commands.focus();
+        } catch {
+            // The panel tells what failed; the text is left as it was.
+        }
+    };
 
     /** Looks up the images and the pages the text cites that the editor doesn't know yet. */
     lookUp() {
@@ -732,6 +758,7 @@ export default class extends BaseController {
     disconnect() {
         this.abortController.abort();
         this.closeMenu();
+        this.element.removeEventListener('rich-text:set-content', this.setExternalContent);
         this.editor.destroy();
     }
 

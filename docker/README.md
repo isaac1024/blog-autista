@@ -54,6 +54,7 @@ grants privileges to that user.
 | Cronjobs | `symfony/scheduler` | `#[AsSchedule]` in `src/Shared/Infrastructure/Scheduler/Schedule.php`, plus tasks of a context such as `#[AsPeriodicTask]` on `Web\Analytics\Infrastructure\Scheduler\NightlyVisitCount`; consume with `messenger:consume scheduler_default` |
 | Visit counts | `symfony/rate-limiter` + Redis | The site counts its visits itself, with no third party: see [Visit counts](#visit-counts) |
 | Security | `symfony/security-bundle` | The CMS has one administrator, read from `CMS_USER_IDENTIFIER` and `CMS_USER_PASSWORD_HASH` (the hash, kept in the `.env.local` of the server in production) by `Cms\Authentication\Infrastructure\Security\AdministratorUserProvider`; `form_login` in `config/packages/security.yaml` |
+| Assistant | `symfony/ai-platform` + `symfony/ai-ollama-platform` | The editorial assistant asks Ollama Cloud from the server with `OLLAMA_*`; it prepares changes and never saves them (`Cms\Assistant`), and its prompt is `prompts/cms-assistant.md` |
 | Templates | `symfony/twig-bundle` + `symfony/ux-twig-component` | Every component lives in `Shared\Infrastructure\Twig\Components` (`Shared:` prefix, templates in `templates/components/shared/`); the contexts compose them |
 
 Doctrine mappings are declared per module (`src/Cms/Page/Domain`) and
@@ -276,6 +277,10 @@ The first time:
    CMS_USER_PASSWORD_HASH=
    CMS_GATE_USER=<the user of the HTTP password>
    CMS_GATE_PASSWORD_HASH=
+   OLLAMA_HOST=https://ollama.com
+   OLLAMA_MODEL=<the model>
+   OLLAMA_VISION_MODEL=<the model that reads images>
+   OLLAMA_API_KEY=<the key of the account>
    DATABASE_URL="mysql://<user>_w:<password>@<database server>:3306/<database>?serverVersion=11.8.6-MariaDB&charset=utf8mb4"
    REDIS_URL=redis:///run/redis_<login>/redis.sock
    VARNISH_PURGE=1
@@ -370,6 +375,11 @@ next: wait for the cron to consume them, a minute at most.
   `MESSENGER_TRANSPORT_DSN`, `MESSENGER_FAILURE_TRANSPORT_DSN` and
   `REDIS_URL` with the real values, in `.env.local` on the account. Clear the
   cache after changing the hosts, since routes are compiled with them.
+- `OLLAMA_API_KEY` in `.env.local` on the account, with `OLLAMA_HOST`,
+  `OLLAMA_MODEL` and `OLLAMA_VISION_MODEL` when they differ from `.env`: the
+  editorial assistant asks Ollama Cloud with them. Without the key it answers
+  503 and the rest of the CMS works as usual; `bin/console cms:assistant:check`
+  tells whether the key, the endpoint and the model answer.
 - `bin/deploy` refuses to deploy while the queue of `async` holds messages:
   they are kept with PHP's `serialize()`, so one queued by a release whose
   message had other fields can't be read by the next. Inspect what lands in

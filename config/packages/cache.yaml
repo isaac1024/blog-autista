@@ -24,6 +24,9 @@ framework:
             # How many wrong HTTP passwords of the CMS each address gave of late.
             cms.gate_limiter.cache:
                 adapter: cache.adapter.redis
+            # How many messages the editor sent the assistant of late.
+            cms.assistant_limiter.cache:
+                adapter: cache.adapter.redis
 
 when@test:
     services:
@@ -47,4 +50,6 @@ when@test:
                 web.search_limiter.cache:
                     adapter: web.test.cache.adapter.memory
                 cms.gate_limiter.cache:
+                    adapter: web.test.cache.adapter.memory
+                cms.assistant_limiter.cache:
                     adapter: web.test.cache.adapter.memory

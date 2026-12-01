@@ -13,7 +13,8 @@ A Symfony application with two contexts that never read each other's tables:
 
 - **Cms** (`cms.<domain>`): pages, posts, sections and tags, authors, images,
   external resources (videos, social posts, studies), redirects, the
-  settings of the site and a first-party analytics report. One administrator,
+  settings of the site, a first-party analytics report and an editorial
+  assistant that prepares changes without saving them. One administrator,
   behind an HTTP password and a login.
 - **Web** (`www.<domain>`): the site the readers see, built from the events
   the CMS publishes, served through Varnish, with search, listings, a
@@ -28,6 +29,7 @@ libraries both use.
 - Server-rendered Twig with Symfony UX Twig Components, Stimulus and
   AssetMapper (no build step but Tailwind's).
 - Messenger and Scheduler driven by cron, as the hosting has no workers.
+- Symfony AI Platform with Ollama Cloud, for the editorial assistant.
 - Made for shared hosting (Hetzner Webhosting L); `compose.yaml` reproduces
   that stack locally.
 
@@ -61,6 +63,11 @@ the code follows.
 If you find a vulnerability, please report it privately through
 [GitHub's security advisories](https://github.com/isaac1024/blog-autista/security/advisories/new)
 rather than in a public issue.
+
+The editorial assistant sends the conversation, the resource being edited and,
+when it is an image, the image to Ollama Cloud; nothing of it is stored on the
+server. Its key, `OLLAMA_API_KEY`, lives in the `.env.local` of the server, and
+without it the assistant answers 503 and the rest of the CMS works as usual.
 
 ## License
 

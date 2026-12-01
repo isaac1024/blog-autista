@@ -10,8 +10,13 @@ with `composer check` and the full mutation runs green.
 
 Persistence is Doctrine ORM with migrations, on MariaDB. The interface is
 server-rendered Twig with Symfony UX Twig Components. Auth is SecurityBundle with
-`form_login`. Lock and Messenger are installed. For anything outside this stack,
+`form_login`. Lock and Messenger are installed, and Symfony AI Platform talks to
+Ollama Cloud for the editorial assistant. For anything outside this stack,
 ask rather than guess.
+
+The blog is written in Spanish: `default_locale` is `es` and the site does not
+negotiate the language by `Accept-Language`, so the site and the CMS answer in
+Spanish whatever the browser asks.
 
 ## Adding features: Flex, not hand-wiring
 
@@ -85,6 +90,21 @@ Symfony:
   `Cms\Relation\Domain\ResourceType`. PHPat holds this
   (`tests/Shared/Architecture/ModuleIndependenceRules.php`); a new contract is
   added there and here.
+
+`Cms\Assistant` is the editorial assistant: a module of its own because it
+talks to a provider of models, keeps its own prompt and rules, and never saves
+anything. It reads the blog and the resource being edited through the
+application of their modules, prepares the values and corrections the editor
+may apply, and keeps the conversation in the browser alone. Its port is
+`Domain\ChatModel`; the transport is `Infrastructure\Model\OllamaChatModel`,
+`PromptedChatModel` builds the prompt around it with `PromptBuilder` and
+`ActionExtractor`, `Application\AssistantResponder` turns the answer into
+`AssistantResponse`, and the prompt itself is `prompts/cms-assistant.md`. The
+words and the formatting of the prompt, `PromptLabels`, `ContentOutline` and
+`PromptFile`, belong to `Infrastructure\Prompt`; the domain keeps the kinds,
+the fields and the rules.
+`OLLAMA_HOST`, `OLLAMA_MODEL` and `OLLAMA_VISION_MODEL` live in `.env`;
+`OLLAMA_API_KEY` in `.env.local`.
 
 Three specifics worth spelling out, because they are easy to get wrong:
 
