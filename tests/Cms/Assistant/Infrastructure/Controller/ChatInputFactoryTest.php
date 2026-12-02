@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cms\Tests\Assistant\Infrastructure\Controller;
 
+use Cms\Assistant\Domain\Reasoning;
 use Cms\Assistant\Infrastructure\Controller\ChatInputFactory;
 use Cms\Assistant\Infrastructure\Controller\ChatPayload;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -41,6 +42,18 @@ final class ChatInputFactoryTest extends TestCase
         self::assertSame(['Autismo', 'Ruido'], $resource['tags']);
         self::assertSame(['content'], array_keys($resource['contents']));
         self::assertSame(RichTextMother::stored(RichTextMother::paragraph('Hola')), $resource['contents']['content']);
+        self::assertSame(Reasoning::Off, $input->reasoning);
+    }
+
+    public function testItReadsWhetherTheEditorAskedForReasoning(): void
+    {
+        $input = self::factory()->create(new ChatPayload(
+            [['role' => 'user', 'content' => 'Hola.']],
+            null,
+            true,
+        ));
+
+        self::assertSame(Reasoning::On, $input->reasoning);
     }
 
     public function testItKeepsTheLastTwelveMessages(): void

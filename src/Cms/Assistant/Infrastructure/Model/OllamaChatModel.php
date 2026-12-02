@@ -6,6 +6,7 @@ namespace Cms\Assistant\Infrastructure\Model;
 
 use Cms\Assistant\Application\AssistantUnavailable;
 use Cms\Assistant\Domain\ChatRole;
+use Cms\Assistant\Domain\Reasoning;
 use Symfony\AI\Platform\Bridge\Ollama\Factory as OllamaFactory;
 use Symfony\AI\Platform\Bridge\Ollama\Ollama;
 use Symfony\AI\Platform\Capability;
@@ -42,7 +43,7 @@ final readonly class OllamaChatModel implements TextModel
     ) {}
 
     #[\Override]
-    public function reply(string $systemPrompt, array $messages, ?string $imagePath = null): string
+    public function reply(string $systemPrompt, array $messages, ?string $imagePath = null, Reasoning $reasoning = Reasoning::Off): string
     {
         if ('' === trim($this->host) || '' === trim($this->apiKey) || '' === trim($this->model)) {
             throw AssistantUnavailable::notConfigured();
@@ -78,7 +79,7 @@ final readonly class OllamaChatModel implements TextModel
                 $this->httpClient->withOptions(['timeout' => self::TIMEOUT, 'max_duration' => self::MAX_DURATION]),
             );
 
-            return $platform->invoke($model, $conversation, ['temperature' => 0.4])->asText();
+            return $platform->invoke($model, $conversation, ['temperature' => 0.4, 'think' => $reasoning->isOn()])->asText();
         } catch (\Throwable $error) {
             throw AssistantUnavailable::because($error);
         }

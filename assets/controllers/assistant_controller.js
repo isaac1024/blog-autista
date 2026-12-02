@@ -53,6 +53,7 @@ import { history, restored, stored, withMessage } from '../assistant/transcript.
  * @property {HTMLTextAreaElement} inputTarget
  * @property {HTMLButtonElement} sendTarget
  * @property {HTMLButtonElement} stopTarget
+ * @property {HTMLInputElement} thinkingTarget
  * @property {HTMLElement} statusTarget
  * @property {HTMLButtonElement[]} toggleTargets
  * @property {Labels} labels
@@ -89,7 +90,7 @@ const DEFAULT_WIDTH = 24;
  * saving anything itself.
  */
 export default class extends BaseController {
-    static targets = ['panel', 'resizer', 'backdrop', 'empty', 'messages', 'scroll', 'input', 'send', 'stop', 'status', 'toggle'];
+    static targets = ['panel', 'resizer', 'backdrop', 'empty', 'messages', 'scroll', 'input', 'send', 'stop', 'thinking', 'status', 'toggle'];
 
     connect() {
         const data = this.panelTarget.dataset;
@@ -426,7 +427,7 @@ export default class extends BaseController {
         }
     }
 
-    /** @returns {{_token: string, messages: {role: string, content: string}[], resource: null|Record<string, unknown>}} */
+    /** @returns {{_token: string, messages: {role: string, content: string}[], resource: null|Record<string, unknown>, thinking: boolean}} */
     body() {
         const form = this.formElement();
         const resource = form === null ? null : snapshot(form);
@@ -436,6 +437,7 @@ export default class extends BaseController {
             _token: this.csrf,
             messages: history(this.messages),
             resource: target,
+            thinking: this.thinkingTarget.checked,
         };
     }
 

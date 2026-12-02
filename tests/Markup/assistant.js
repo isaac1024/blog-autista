@@ -67,6 +67,7 @@ export const assistant = ({ resource = '', form = '', labels = LABELS, children 
         </div>
         <form data-action="assistant#send">
             <textarea data-assistant-target="input" data-action="keydown->assistant#sendOnEnter" maxlength="4000"></textarea>
+            <label><input type="checkbox" data-assistant-target="thinking"> Reasoning</label>
             <button type="submit" data-assistant-target="send">Send</button>
             <button type="button" data-assistant-target="stop" data-action="assistant#stop" hidden>Stop</button>
         </form>

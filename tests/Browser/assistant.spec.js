@@ -35,7 +35,7 @@ test('dragging its edge resizes the panel and remembers the width', async ({ pag
 test('a message sends the form as it is and shows the answer', async ({ page }) => {
     await loadController(page, 'assistant', assistant({ resource: 'post:1', form: 'post-form', children: postForm() }), { styled: true });
 
-    /** @type {{messages: {role: string, content: string}[], resource: {type: string, fields: Record<string, string>, contents: Record<string, string>}}|null} */
+    /** @type {{messages: {role: string, content: string}[], resource: {type: string, fields: Record<string, string>, contents: Record<string, string>}, thinking: boolean}|null} */
     let body = null;
     await page.route('**/assistant/chat', async (route) => {
         body = route.request().postDataJSON();
@@ -56,4 +56,30 @@ test('a message sends the form as it is and shows the answer', async ({ page }) 
     expect(body.resource.type).toBe('post');
     expect(body.resource.fields.title).toBe('Un título');
     expect(body.resource.contents.content).toContain('Hola');
+    expect(body.thinking).toBe(false);
+});
+
+test('reasoning is off by default and can be turned on', async ({ page }) => {
+    await loadController(page, 'assistant', assistant({ resource: 'post:1', form: 'post-form', children: postForm() }), { styled: true });
+
+    /** @type {{thinking: boolean}|null} */
+    let body = null;
+    await page.route('**/assistant/chat', async (route) => {
+        body = route.request().postDataJSON();
+        await route.fulfill({ json: { reply: 'Hola.', actions: [], warnings: [] } });
+    });
+
+    const thinking = page.locator('[data-assistant-target="thinking"]');
+    await expect(thinking).not.toBeChecked();
+
+    await page.locator('[data-assistant-target="input"]').fill('Primera revisión.');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-assistant-target="messages"]')).toContainText('Hola.');
+    expect(body?.thinking).toBe(false);
+
+    await thinking.check();
+    await page.locator('[data-assistant-target="input"]').fill('Segunda revisión.');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-assistant-target="messages"]')).toContainText('Hola.');
+    expect(body?.thinking).toBe(true);
 });

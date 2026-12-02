@@ -39,6 +39,7 @@ const open = async ({ reply = 'Hola.', actions = [], warnings = [], resource = '
     const panel = page.document.getElementById('assistant-panel');
     const toggle = page.document.querySelector('[data-assistant-target="toggle"]');
     const input = page.document.querySelector('[data-assistant-target="input"]');
+    const thinking = page.document.querySelector('[data-assistant-target="thinking"]');
     const messages = page.document.querySelector('[data-assistant-target="messages"]');
     const status = page.document.querySelector('[data-assistant-target="status"]');
     const empty = page.document.querySelector('[data-assistant-target="empty"]');
@@ -48,6 +49,7 @@ const open = async ({ reply = 'Hola.', actions = [], warnings = [], resource = '
     assert.equal(panel instanceof page.window.HTMLElement, true);
     assert.equal(toggle instanceof page.window.HTMLButtonElement, true);
     assert.equal(input instanceof page.window.HTMLTextAreaElement, true);
+    assert.equal(thinking instanceof page.window.HTMLInputElement, true);
     assert.equal(messages instanceof page.window.HTMLOListElement, true);
     assert.equal(status instanceof page.window.HTMLElement, true);
     assert.equal(empty instanceof page.window.HTMLElement, true);
@@ -60,6 +62,7 @@ const open = async ({ reply = 'Hola.', actions = [], warnings = [], resource = '
         panel: /** @type {HTMLElement} */ (panel),
         toggle: /** @type {HTMLButtonElement} */ (toggle),
         input: /** @type {HTMLTextAreaElement} */ (input),
+        thinking: /** @type {HTMLInputElement} */ (thinking),
         messages: /** @type {HTMLOListElement} */ (messages),
         status: /** @type {HTMLElement} */ (status),
         empty: /** @type {HTMLElement} */ (empty),
@@ -194,6 +197,7 @@ test('sending a message shows it, asks the endpoint with the resource and shows 
                 content: '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Hola"}]}]}',
             },
         },
+        thinking: false,
     });
     assert.equal(page.messages.querySelectorAll('li').length, 2);
     assert.equal(page.messages.textContent?.includes('Revisa el texto.'), true);
@@ -202,6 +206,28 @@ test('sending a message shows it, asks the endpoint with the resource and shows 
     assert.equal(page.empty.hidden, true);
     assert.equal(page.input.value, '');
     assert.equal(page.window.sessionStorage.getItem('assistant:post:1')?.includes('He revisado el texto.'), true);
+});
+
+test('reasoning is off by default and travels only when the editor turns it on', async () => {
+    const page = await open({ reply: 'Hola.' });
+    page.toggle.click();
+    await settle();
+    page.input.value = 'Primera revisión.';
+    page.submit();
+    await settle();
+    await settle();
+
+    assert.equal(page.thinking.checked, false);
+    assert.equal(page.bodies[0].thinking, false);
+
+    page.thinking.checked = true;
+    page.input.value = 'Segunda revisión.';
+    page.submit();
+    await settle();
+    await settle();
+
+    assert.equal(page.thinking.checked, true);
+    assert.equal(page.bodies[1].thinking, true);
 });
 
 test('Enter sends the message without waiting for the button', async () => {

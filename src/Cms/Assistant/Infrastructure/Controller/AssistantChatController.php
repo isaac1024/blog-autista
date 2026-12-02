@@ -48,7 +48,7 @@ final class AssistantChatController extends AbstractController
 
         try {
             $input = $this->inputs->create($payload);
-            $reply = new AssistantResponder($input->messages, $input->resource)($this->model);
+            $reply = new AssistantResponder($input->messages, $input->resource, $input->reasoning)($this->model);
         } catch (AssistantUnavailable $error) {
             $this->logger->warning('The assistant could not answer.', ['exception' => $error]);
 

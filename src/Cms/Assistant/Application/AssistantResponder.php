@@ -13,6 +13,7 @@ use Cms\Assistant\Domain\Conversation;
 use Cms\Assistant\Domain\FieldRules;
 use Cms\Assistant\Domain\InvalidFieldAction;
 use Cms\Assistant\Domain\ModelAnswer;
+use Cms\Assistant\Domain\Reasoning;
 use Cms\Assistant\Domain\ResourceSnapshot;
 
 /**
@@ -41,15 +42,16 @@ final readonly class AssistantResponder
     /**
      * @param list<array{role: string, content: string}>                                                                                                $messages
      * @param null|array{id: string, type: string, fields: array<string, string>, tags: list<string>, contents: array<string, array<array-key, mixed>>} $resource
+     * @param Reasoning                                                                                                                                 $reasoning whether the editor asked the model to reason before answering
      */
-    public function __construct(array $messages, ?array $resource)
+    public function __construct(array $messages, ?array $resource, private Reasoning $reasoning = Reasoning::Off)
     {
         $this->conversation = Conversation::fromPrimitives($messages, $resource);
     }
 
     public function __invoke(ChatModel $model): AssistantResponse
     {
-        return $this->reply($model->reply($this->conversation), $this->conversation->resource);
+        return $this->reply($model->reply($this->conversation, $this->reasoning), $this->conversation->resource);
     }
 
     private function reply(ModelAnswer $output, ?ResourceSnapshot $resource): AssistantResponse

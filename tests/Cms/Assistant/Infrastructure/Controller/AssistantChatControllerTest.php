@@ -7,6 +7,7 @@ namespace Cms\Tests\Assistant\Infrastructure\Controller;
 use Cms\Assistant\Domain\ChatMessage;
 use Cms\Assistant\Domain\ChatModel;
 use Cms\Assistant\Domain\ChatRole;
+use Cms\Assistant\Domain\Reasoning;
 use Cms\Assistant\Infrastructure\Model\ActionExtractor;
 use Cms\Tests\Assistant\Domain\RecordingChatModel;
 use Cms\Tests\Shared\Infrastructure\CmsWebTestCase;
@@ -51,6 +52,19 @@ final class AssistantChatControllerTest extends CmsWebTestCase
         self::assertSame([], $answer['warnings']);
         self::assertEquals([new ChatMessage(ChatRole::User, 'Hola.')], $model->conversation?->messages);
         self::assertNull($model->conversation?->resource);
+        self::assertSame(Reasoning::Off, $model->reasoning);
+    }
+
+    public function testItTellsTheModelWhetherTheEditorAskedForReasoning(): void
+    {
+        $client = self::createAuthenticatedClient();
+        $model = self::model('Hola desde el modelo.');
+        self::getContainer()->set(ChatModel::class, $model);
+
+        $this->chat($client, $this->payload($this->csrfToken($client, 'cms_assistant_chat'), 'Hola.', null, true));
+
+        self::assertResponseIsSuccessful();
+        self::assertSame(Reasoning::On, $model->reasoning);
     }
 
     public function testItAppliesTheContentEditsAndReturnsTheCanonicalDocument(): void
@@ -235,9 +249,9 @@ final class AssistantChatControllerTest extends CmsWebTestCase
     }
 
     /**
-     * @return array{_token: string, messages: list<array{role: string, content: string}>, resource: null|array<string, mixed>}
+     * @return array{_token: string, messages: list<array{role: string, content: string}>, resource: null|array<string, mixed>, thinking: bool}
      */
-    private function payload(string $token, string $message, ?string $content = null): array
+    private function payload(string $token, string $message, ?string $content = null, bool $thinking = false): array
     {
         $resource = null === $content ? null : [
             'type' => 'post',
@@ -257,6 +271,7 @@ final class AssistantChatControllerTest extends CmsWebTestCase
             '_token' => $token,
             'messages' => [['role' => 'user', 'content' => $message]],
             'resource' => $resource,
+            'thinking' => $thinking,
         ];
     }
 

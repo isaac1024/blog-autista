@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cms\Tests\Assistant\Infrastructure\Model;
 
+use Cms\Assistant\Domain\Reasoning;
 use Cms\Assistant\Infrastructure\Model\ActionExtractor;
 use Cms\Assistant\Infrastructure\Model\PromptedChatModel;
 use Cms\Assistant\Infrastructure\Prompt\ContentOutline;
@@ -33,8 +34,23 @@ final class PromptedChatModelTest extends TestCase
         self::assertSame('Un gato negro', $answer->actions[0]['value'] ?? null);
         self::assertSame('Blog: blog autista'."\n".'[0] Párrafo: «El gato»', $text->system);
         self::assertSame('/tmp/image.webp', $text->image);
+        self::assertSame(Reasoning::Off, $text->reasoning);
         self::assertCount(1, $text->messages);
         self::assertSame('Revisa la imagen.', $text->messages[0]->content);
+    }
+
+    public function testItPassesWhetherTheEditorAskedForReasoning(): void
+    {
+        $text = new RecordingTextModel();
+        $model = new PromptedChatModel(
+            $text,
+            new PromptBuilder(new RecordingSystemPrompt(), new FixedBlogContext(), new FixedResourceImage(null), new ContentOutline()),
+            new ActionExtractor(),
+        );
+
+        $model->reply(ConversationMother::general(), Reasoning::On);
+
+        self::assertSame(Reasoning::On, $text->reasoning);
     }
 
     public function testItAsksTheModelWithTheBlogAloneInTheGeneralChat(): void

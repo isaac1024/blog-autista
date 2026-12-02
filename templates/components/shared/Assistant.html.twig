@@ -40,13 +40,15 @@
     <form class="flex flex-col gap-2 border-t border-divider p-4" data-action="assistant#send">
         <label class="sr-only" for="assistant-input">{{ 'cms.assistant.placeholder'|trans }}</label>
         <textarea class="min-h-24 w-full resize-y rounded-control border border-border bg-bg px-3 py-2 text-[1rem] text-text focus-visible:border-accent" id="assistant-input" data-assistant-target="input" data-action="keydown->assistant#sendOnEnter" rows="2" maxlength="4000" placeholder="{{ 'cms.assistant.placeholder'|trans }}"></textarea>
-        <div class="flex flex-wrap items-end justify-between gap-2">
-            <p class="m-0 max-w-[60%] text-[0.875rem] text-muted">{{ 'cms.assistant.hint'|trans }}</p>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="flex min-h-11 cursor-pointer items-center gap-2 text-[0.9375rem] text-text" for="assistant-reasoning">
+                <input class="h-4 w-4 cursor-pointer accent-accent" type="checkbox" id="assistant-reasoning" data-assistant-target="thinking">
+                {{ 'cms.assistant.reasoning'|trans }}
+            </label>
             <div class="flex gap-2">
                 <button class="min-h-11 cursor-pointer rounded-control border border-border bg-bg px-3 text-[0.9375rem] font-bold text-text hover:border-accent hover:text-accent" type="button" data-assistant-target="stop" data-action="assistant#stop" hidden>{{ 'cms.assistant.stop'|trans }}</button>
                 <button class="min-h-11 cursor-pointer rounded-control border border-accent bg-accent px-4 text-[0.9375rem] font-bold text-on-accent hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60" type="submit" data-assistant-target="send">{{ 'cms.assistant.send'|trans }}</button>
             </div>
         </div>
-        <p class="m-0 text-[0.8125rem] text-muted">{{ 'cms.assistant.privacy'|trans }}</p>
     </form>
 </aside>

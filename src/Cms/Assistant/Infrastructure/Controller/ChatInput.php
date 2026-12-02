@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Cms\Assistant\Infrastructure\Controller;
 
+use Cms\Assistant\Domain\Reasoning;
+
 /**
  * What the panel sent, once the adapter has checked it and stored the
  * documents in the rich text format: the primitives the use case builds its
@@ -18,5 +20,6 @@ final readonly class ChatInput
     public function __construct(
         public array $messages,
         public ?array $resource,
+        public Reasoning $reasoning = Reasoning::Off,
     ) {}
 }

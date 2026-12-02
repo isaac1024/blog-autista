@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms\Tests\Assistant\Infrastructure\Model;
 
 use Cms\Assistant\Domain\ChatMessage;
+use Cms\Assistant\Domain\Reasoning;
 use Cms\Assistant\Infrastructure\Model\TextModel;
 
 /**
@@ -19,12 +20,15 @@ final class RecordingTextModel implements TextModel
 
     public ?string $image = null;
 
+    public Reasoning $reasoning = Reasoning::Off;
+
     #[\Override]
-    public function reply(string $systemPrompt, array $messages, ?string $imagePath = null): string
+    public function reply(string $systemPrompt, array $messages, ?string $imagePath = null, Reasoning $reasoning = Reasoning::Off): string
     {
         $this->system = $systemPrompt;
         $this->messages = $messages;
         $this->image = $imagePath;
+        $this->reasoning = $reasoning;
 
         return "He revisado la imagen.\n\n```assistant-actions\n{\"actions\":[{\"field\":\"alt\",\"value\":\"Un gato negro\"}]}\n```";
     }

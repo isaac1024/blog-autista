@@ -9,6 +9,7 @@ use Cms\Assistant\Application\AssistantResponse;
 use Cms\Assistant\Application\AssistantWarning;
 use Cms\Assistant\Domain\ChatModel;
 use Cms\Assistant\Domain\ModelAnswer;
+use Cms\Assistant\Domain\Reasoning;
 use Cms\Tests\Assistant\Domain\ModelAnswerMother;
 use Cms\Tests\Assistant\Domain\RecordingChatModel;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -37,6 +38,16 @@ final class AssistantResponderTest extends TestCase
         self::assertNotNull($model->conversation);
         self::assertSame('Revisa este texto.', $model->conversation->messages[0]->content);
         self::assertSame('post-1', $model->conversation->resource?->id);
+        self::assertSame(Reasoning::Off, $model->reasoning);
+    }
+
+    public function testItTellsTheModelWhetherTheEditorAskedForReasoning(): void
+    {
+        $model = self::model('Hola.');
+
+        self::ask($model, self::post(), Reasoning::On);
+
+        self::assertSame(Reasoning::On, $model->reasoning);
     }
 
     public function testItOffersTheFieldActionsTheModelPrepares(): void
@@ -431,9 +442,9 @@ final class AssistantResponderTest extends TestCase
     /**
      * @param Input $input
      */
-    private static function ask(ChatModel $model, array $input): AssistantResponse
+    private static function ask(ChatModel $model, array $input, Reasoning $reasoning = Reasoning::Off): AssistantResponse
     {
-        return new AssistantResponder($input['messages'], $input['resource'])($model);
+        return new AssistantResponder($input['messages'], $input['resource'], $reasoning)($model);
     }
 
     /**

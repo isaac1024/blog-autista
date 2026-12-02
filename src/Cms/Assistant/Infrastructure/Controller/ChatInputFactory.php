@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms\Assistant\Infrastructure\Controller;
 
 use Cms\Assistant\Domain\ChatRole;
+use Cms\Assistant\Domain\Reasoning;
 use Cms\Assistant\Domain\ResourceKind;
 use Shared\Domain\RichText\InvalidRichText;
 use Shared\Domain\RichText\RichText;
@@ -32,7 +33,11 @@ final readonly class ChatInputFactory
 
     public function create(ChatPayload $payload): ChatInput
     {
-        return new ChatInput($this->messages($payload->messages), $this->resource($payload->resource));
+        return new ChatInput(
+            $this->messages($payload->messages),
+            $this->resource($payload->resource),
+            $payload->thinking ? Reasoning::On : Reasoning::Off,
+        );
     }
 
     /**

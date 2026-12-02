@@ -6,8 +6,14 @@ namespace Cms\Assistant\Infrastructure\Controller;
 
 /**
  * What the panel sends, as it comes: the conversation, the resource it is
- * about and the token of the form. The factory refuses what is not a
- * conversation about a resource the editor can store.
+ * about, whether the editor asked the model to reason and the token of the
+ * form. The factory refuses what is not a conversation about a resource the
+ * editor can store.
+ *
+ * A flag here is the value of the reasoning checkbox as it arrives, not a
+ * sign of a method doing two jobs.
+ *
+ * @SuppressWarnings("PHPMD.BooleanArgumentFlag")
  */
 final readonly class ChatPayload
 {
@@ -18,5 +24,6 @@ final readonly class ChatPayload
     public function __construct(
         public array $messages = [],
         public ?array $resource = null,
+        public bool $thinking = false,
     ) {}
 }

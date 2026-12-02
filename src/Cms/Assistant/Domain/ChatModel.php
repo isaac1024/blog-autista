@@ -6,9 +6,13 @@ namespace Cms\Assistant\Domain;
 
 /**
  * The model the assistant talks to, as the application knows it: the
- * conversation with what it is about, and the answer it gives.
+ * conversation with what it is about, whether the editor asked it to reason,
+ * and the answer it gives.
  */
 interface ChatModel
 {
-    public function reply(Conversation $request): ModelAnswer;
+    /**
+     * @param Reasoning $reasoning whether the model may reason before answering
+     */
+    public function reply(Conversation $request, Reasoning $reasoning = Reasoning::Off): ModelAnswer;
 }
