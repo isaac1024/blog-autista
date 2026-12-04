@@ -53,6 +53,54 @@ final class PromptedChatModelTest extends TestCase
         self::assertSame(Reasoning::On, $text->reasoning);
     }
 
+    public function testItRepairsAnAnswerThatDescribedActionsWithoutPreparingThem(): void
+    {
+        $text = new RecordingTextModel();
+        $text->replies = [
+            json_encode(['reply' => 'Te dejo dos opciones: «Una nutria nadando» y «Una nutria en el río».', 'actions' => []], \JSON_THROW_ON_ERROR),
+            json_encode([
+                'reply' => '',
+                'actions' => [[
+                    'field' => 'alt',
+                    'label' => 'Opción 1',
+                    'reason' => 'Describe la escena.',
+                    'value' => 'Una nutria nadando',
+                    'edits' => [],
+                ]],
+            ], \JSON_THROW_ON_ERROR),
+        ];
+        $model = new PromptedChatModel(
+            $text,
+            new PromptBuilder(new RecordingSystemPrompt(), new FixedBlogContext(), new FixedResourceImage(null), new ContentOutline()),
+            new ActionExtractor(),
+        );
+
+        $answer = $model->reply(ConversationMother::image());
+
+        self::assertSame('Te dejo dos opciones: «Una nutria nadando» y «Una nutria en el río».', $answer->text);
+        self::assertCount(1, $answer->actions);
+        self::assertSame('alt', $answer->actions[0]['field'] ?? null);
+        self::assertSame('Una nutria nadando', $answer->actions[0]['value'] ?? null);
+    }
+
+    public function testItKeepsAnAnswerThatPromisesNothingWhenItCannotPrepareActions(): void
+    {
+        $text = new RecordingTextModel();
+        $text->replies = [
+            json_encode(['reply' => 'No incluyo ninguna acción porque falta el contexto de la imagen.', 'actions' => []], \JSON_THROW_ON_ERROR),
+        ];
+        $model = new PromptedChatModel(
+            $text,
+            new PromptBuilder(new RecordingSystemPrompt(), new FixedBlogContext(), new FixedResourceImage(null), new ContentOutline()),
+            new ActionExtractor(),
+        );
+
+        $answer = $model->reply(ConversationMother::image());
+
+        self::assertSame('No incluyo ninguna acción porque falta el contexto de la imagen.', $answer->text);
+        self::assertSame([], $answer->actions);
+    }
+
     public function testItAsksTheModelWithTheBlogAloneInTheGeneralChat(): void
     {
         $text = new RecordingTextModel();

@@ -1,5 +1,28 @@
 import { assistant, postForm } from '../Markup/assistant.js';
-import { expect, loadController, test } from './support/test.js';
+import { richTextEditor } from '../Markup/rich_text_editor.js';
+import { expect, loadController, loadPage, test } from './support/test.js';
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {Record<string, unknown>} document
+ */
+const loadAssistantEditor = async (page, document) => {
+    await loadPage(page, `
+        ${assistant({ resource: 'post:1', form: 'post-form', children: `<form id="post-form">${richTextEditor({ document })}</form>` })}
+        <script type="module">
+            import { Application } from '@hotwired/stimulus';
+            import Assistant from '/assets/controllers/assistant_controller.js';
+            import RichTextEditor from '/assets/controllers/rich_text_editor_controller.js';
+
+            window.stimulus = Application.start();
+            window.stimulus.register('assistant', Assistant);
+            window.stimulus.register('rich-text-editor', RichTextEditor);
+            requestAnimationFrame(() => { window.controllerLoaded = true; });
+        </script>
+    `, { styled: true });
+    await page.waitForFunction(() => window.controllerLoaded === true);
+    await page.locator('.ProseMirror').waitFor();
+};
 
 test('on a wide screen the panel opens without taking the focus', async ({ page }) => {
     await loadController(page, 'assistant', assistant(), { styled: true });
@@ -57,6 +80,83 @@ test('a message sends the form as it is and shows the answer', async ({ page }) 
     expect(body.resource.fields.title).toBe('Un título');
     expect(body.resource.contents.content).toContain('Hola');
     expect(body.thinking).toBe(false);
+});
+
+test('a selection of paragraphs is kept while the editor asks the assistant', async ({ page }) => {
+    const document = {
+        type: 'doc',
+        content: [
+            { type: 'paragraph', content: [{ type: 'text', text: 'Uno' }] },
+            { type: 'paragraph', content: [{ type: 'text', text: 'Dos' }] },
+            { type: 'paragraph', content: [{ type: 'text', text: 'Tres' }] },
+        ],
+    };
+    await loadAssistantEditor(page, document);
+
+    const first = await page.locator('.ProseMirror p').nth(0).boundingBox();
+    const second = await page.locator('.ProseMirror p').nth(1).boundingBox();
+
+    if (first === null || second === null) {
+        throw new Error('The editor paragraphs are not visible.');
+    }
+
+    await page.mouse.move(first.x + 1, first.y + first.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(second.x + second.width - 1, second.y + second.height / 2, { steps: 8 });
+    await page.mouse.up();
+
+    await expect(page.locator('[data-assistant-target="selection"]')).toBeVisible();
+    await expect(page.locator('[data-assistant-target="selectionText"]')).toHaveText('Only the selection (2)');
+
+    /** @type {{selection: {field: string, texts: number[]}|null}|null} */
+    let body = null;
+    await page.route('**/assistant/chat', async (route) => {
+        body = route.request().postDataJSON();
+        await route.fulfill({ json: { reply: 'He revisado la selección.', actions: [], warnings: [] } });
+    });
+
+    await page.locator('[data-assistant-target="input"]').fill('Revisa solo la selección.');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-assistant-target="messages"]')).toContainText('He revisado la selección.');
+
+    expect(body?.selection).toEqual({ field: 'content', texts: [0, 1] });
+});
+
+test('a content action is applied to the real editor and can be undone', async ({ page }) => {
+    const original = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Hola' }] }] };
+    const corrected = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Corregido' }] }] };
+    await loadAssistantEditor(page, original);
+
+    await page.route('**/assistant/chat', async (route) => {
+        await route.fulfill({
+            json: {
+                reply: 'He revisado el texto.',
+                warnings: [],
+                actions: [{
+                    field: 'content',
+                    kind: 'content',
+                    label: 'Correcciones',
+                    reason: 'Se lee mejor.',
+                    value: JSON.stringify(corrected),
+                    changes: [{ text: 0, before: 'Hola', after: 'Corregido', reason: 'Corrige una errata.', losesFormatting: false }],
+                }],
+            },
+        });
+    });
+
+    await page.locator('[data-assistant-target="input"]').fill('Corrige el texto.');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-assistant-target="messages"]')).toContainText('Corrige una errata.');
+    await expect(page.locator('[data-assistant-target="messages"]')).toContainText('Before');
+
+    await page.getByRole('button', { name: 'Apply', exact: true }).click();
+    await expect(page.locator('.ProseMirror')).toContainText('Corregido');
+    await expect.poll(async () => JSON.parse(await page.locator('input[name="content"]').inputValue())).toEqual(corrected);
+
+    await page.locator('#assistant-panel').getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(page.locator('.ProseMirror')).toContainText('Hola');
+    await expect.poll(async () => JSON.parse(await page.locator('input[name="content"]').inputValue())).toEqual(original);
+    await expect(page.locator('[data-assistant-target="status"]')).toHaveText('Undone');
 });
 
 test('reasoning is off by default and can be turned on', async ({ page }) => {

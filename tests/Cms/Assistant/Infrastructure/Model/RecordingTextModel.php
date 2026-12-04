@@ -22,6 +22,9 @@ final class RecordingTextModel implements TextModel
 
     public Reasoning $reasoning = Reasoning::Off;
 
+    /** @var list<string> */
+    public array $replies = [];
+
     #[\Override]
     public function reply(string $systemPrompt, array $messages, ?string $imagePath = null, Reasoning $reasoning = Reasoning::Off): string
     {
@@ -30,6 +33,19 @@ final class RecordingTextModel implements TextModel
         $this->image = $imagePath;
         $this->reasoning = $reasoning;
 
-        return "He revisado la imagen.\n\n```assistant-actions\n{\"actions\":[{\"field\":\"alt\",\"value\":\"Un gato negro\"}]}\n```";
+        if ([] !== $this->replies) {
+            return array_shift($this->replies);
+        }
+
+        return json_encode([
+            'reply' => 'He revisado la imagen.',
+            'actions' => [[
+                'field' => 'alt',
+                'label' => 'Alternativa',
+                'reason' => 'Describe mejor la imagen.',
+                'value' => 'Un gato negro',
+                'edits' => [],
+            ]],
+        ], \JSON_THROW_ON_ERROR);
     }
 }

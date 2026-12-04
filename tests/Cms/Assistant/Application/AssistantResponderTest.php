@@ -19,7 +19,7 @@ use Shared\Tests\Domain\RichText\RichTextMother;
 /**
  * @phpstan-type Input array{
  *     messages: list<array{role: string, content: string}>,
- *     resource: null|array{id: string, type: string, fields: array<string, string>, tags: list<string>, contents: array<string, array<array-key, mixed>>}
+ *     resource: null|array{id: string, type: string, fields: array<string, string>, tags: list<string>, contents: array<string, array<array-key, mixed>>, selection?: array<string, list<int>>}
  * }
  */
 final class AssistantResponderTest extends TestCase
@@ -60,8 +60,22 @@ final class AssistantResponderTest extends TestCase
         self::assertSame('meta_description', $reply->fieldActions[0]->field);
         self::assertSame('Una descripción.', $reply->fieldActions[0]->value);
         self::assertSame('Opción 1', $reply->fieldActions[0]->label);
+        self::assertSame('', $reply->fieldActions[0]->previous);
+        self::assertSame('Motivo de la propuesta.', $reply->fieldActions[0]->reason);
         self::assertSame('Otro título', $reply->fieldActions[1]->value);
+        self::assertSame('Un título', $reply->fieldActions[1]->previous);
         self::assertSame([], $reply->warnings);
+    }
+
+    public function testItRefusesAnActionWithoutAReason(): void
+    {
+        $reply = self::ask(
+            self::model(self::rawActions('{"actions":[{"field":"title","reason":"","value":"Otro título"}]}')),
+            self::post(),
+        );
+
+        self::assertSame([], $reply->fieldActions);
+        self::assertSame([AssistantWarning::Reason], $reply->warnings);
     }
 
     public function testItAppliesTheContentEditsAndReturnsTheCorrectedDocument(): void
@@ -73,7 +87,14 @@ final class AssistantResponderTest extends TestCase
         self::assertNotNull($reply->contentAction);
         self::assertSame('content', $reply->contentAction->field);
         self::assertSame('Correcciones', $reply->contentAction->label);
+        self::assertSame('Motivo de la propuesta.', $reply->contentAction->reason);
         self::assertSame(RichTextMother::stored(RichTextMother::paragraph('La palabra rara')), $reply->contentAction->content->toArray());
+        self::assertCount(1, $reply->contentAction->changes);
+        self::assertSame(0, $reply->contentAction->changes[0]->text);
+        self::assertSame('La palabara rara', $reply->contentAction->changes[0]->before);
+        self::assertSame('La palabra rara', $reply->contentAction->changes[0]->after);
+        self::assertSame('Motivo de la corrección.', $reply->contentAction->changes[0]->reason);
+        self::assertFalse($reply->contentAction->changes[0]->losesFormatting);
         self::assertSame([], $reply->warnings);
     }
 
@@ -199,7 +220,6 @@ final class AssistantResponderTest extends TestCase
         yield 'a text that is not an index' => [['text' => '0', 'replace' => 'x']];
         yield 'a negative index' => [['text' => -1, 'replace' => 'x']];
         yield 'a replacement that is not a text' => [['text' => 0, 'replace' => 1]];
-        yield 'a find that is empty' => [['text' => 0, 'find' => '', 'replace' => 'x']];
         yield 'a find that is not a text' => [['text' => 0, 'find' => 1, 'replace' => 'x']];
         yield 'a find longer than it may be' => [['text' => 0, 'find' => str_repeat('a', 10001), 'replace' => 'x']];
         yield 'a replacement longer than it may be' => [['text' => 0, 'replace' => str_repeat('a', 20001)]];
@@ -343,6 +363,8 @@ final class AssistantResponderTest extends TestCase
         yield 'a fragment within its run' => [$marked, [['text' => 0, 'find' => 'palabara', 'replace' => 'palabra']], [RichTextMother::paragraph('La ', '**palabra**', ' rara')]];
         yield 'a fragment that spans runs' => [$marked, [['text' => 0, 'find' => 'La palabara', 'replace' => 'Una palabra']], [RichTextMother::paragraph('Una palabra rara')]];
         yield 'a whole text unit' => [$marked, [['text' => 0, 'replace' => 'Una frase nueva']], [RichTextMother::paragraph('Una frase nueva')]];
+        yield 'an empty find means the whole text unit' => [$marked, [['text' => 0, 'find' => '', 'replace' => 'Una frase nueva']], [RichTextMother::paragraph('Una frase nueva')]];
+        yield 'a find wrapped in typographic quotes' => [$marked, [['text' => 0, 'find' => '«palabara»', 'replace' => 'palabra']], [RichTextMother::paragraph('La ', '**palabra**', ' rara')]];
         yield 'a fragment with accents around it' => [[RichTextMother::paragraph('La canción está mal')], [['text' => 0, 'find' => 'está', 'replace' => 'está bien']], [RichTextMother::paragraph('La canción está bien mal')]];
         yield 'the marks after the fragment' => [[RichTextMother::paragraph('La ', '**palabara rara**')], [['text' => 0, 'find' => 'palabara', 'replace' => 'palabra']], [RichTextMother::paragraph('La ', '**palabra rara**')]];
         yield 'the marks before the fragment' => [[RichTextMother::paragraph('La ', '**palabara rara**')], [['text' => 0, 'find' => 'rara', 'replace' => 'extraña']], [RichTextMother::paragraph('La ', '**palabara extraña**')]];
@@ -376,6 +398,45 @@ final class AssistantResponderTest extends TestCase
         self::assertNotNull($reply->contentAction);
         self::assertSame(RichTextMother::stored(...$expected), $reply->contentAction->content->toArray());
         self::assertSame([], $reply->warnings);
+    }
+
+    public function testItMarksAWholeRewriteOfAFormattedBlockAsLosingItsFormat(): void
+    {
+        $reply = self::ask(
+            self::model(self::rawActions(json_encode([
+                'actions' => [['field' => 'content', 'edits' => [['text' => 0, 'replace' => 'Una frase nueva']]]],
+            ], \JSON_THROW_ON_ERROR))),
+            self::postWithContent(RichTextMother::paragraph('La ', '**palabara**', ' rara')),
+        );
+
+        self::assertNotNull($reply->contentAction);
+        self::assertTrue($reply->contentAction->changes[0]->losesFormatting);
+    }
+
+    public function testItOnlyAppliesContentEditsWithinTheSelection(): void
+    {
+        $input = self::postWithContent(
+            RichTextMother::paragraph('Uno'),
+            RichTextMother::paragraph('Dos'),
+        );
+        $resource = $input['resource'];
+        self::assertNotNull($resource);
+        $resource['selection'] = ['content' => [1]];
+        $input['resource'] = $resource;
+
+        $outside = self::ask(
+            self::model(self::rawActions('{"actions":[{"field":"content","edits":[{"text":0,"replace":"Otro"}]}]}')),
+            $input,
+        );
+        $inside = self::ask(
+            self::model(self::rawActions('{"actions":[{"field":"content","edits":[{"text":1,"replace":"Otro"}]}]}')),
+            $input,
+        );
+
+        self::assertNull($outside->contentAction);
+        self::assertSame([AssistantWarning::Selection], $outside->warnings);
+        self::assertNotNull($inside->contentAction);
+        self::assertSame([], $inside->warnings);
     }
 
     /**
@@ -581,6 +642,22 @@ final class AssistantResponderTest extends TestCase
         $decoded = json_decode($json, true, flags: \JSON_THROW_ON_ERROR);
         $actions = \is_array($decoded) && \is_array($decoded['actions'] ?? null) ? $decoded['actions'] : [];
 
-        return array_values(array_filter($actions, static fn (mixed $action): bool => \is_array($action)));
+        $actions = array_values(array_filter($actions, static fn (mixed $action): bool => \is_array($action)));
+
+        foreach ($actions as &$action) {
+            $action['reason'] ??= 'Motivo de la propuesta.';
+
+            if (\is_array($action['edits'] ?? null)) {
+                foreach ($action['edits'] as &$edit) {
+                    if (\is_array($edit)) {
+                        $edit['reason'] ??= 'Motivo de la corrección.';
+                    }
+                }
+                unset($edit);
+            }
+        }
+        unset($action);
+
+        return $actions;
     }
 }

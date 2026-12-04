@@ -20,10 +20,12 @@ final readonly class ChatPayload
     /**
      * @param array<array-key, mixed>      $messages
      * @param null|array<array-key, mixed> $resource
+     * @param null|array<array-key, mixed> $selection the blocks the editor selected in a rich text, if any
      */
     public function __construct(
         public array $messages = [],
         public ?array $resource = null,
         public bool $thinking = false,
+        public ?array $selection = null,
     ) {}
 }

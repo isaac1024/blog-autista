@@ -78,6 +78,80 @@ final class ChatInputFactoryTest extends TestCase
         self::assertNull($input->resource);
     }
 
+    public function testItKeepsTheSelectedBlocksOfAContentField(): void
+    {
+        $input = self::factory()->create(new ChatPayload(
+            [['role' => 'user', 'content' => 'Revisa solo la selección.']],
+            ['type' => 'post', 'id' => 'post-1', 'contents' => ['content' => self::documentWithTwoParagraphs()]],
+            false,
+            ['field' => 'content', 'texts' => [1, 0, 1]],
+        ));
+        $resource = $input->resource;
+
+        self::assertNotNull($resource);
+        self::assertSame(['content' => [0, 1]], $resource['selection'] ?? null);
+    }
+
+    public function testItRefusesASelectionOfAnUnknownBlock(): void
+    {
+        self::expectException(UnprocessableEntityHttpException::class);
+
+        self::factory()->create(new ChatPayload(
+            [['role' => 'user', 'content' => 'Revisa solo la selección.']],
+            ['type' => 'post', 'id' => 'post-1', 'contents' => ['content' => self::document()]],
+            false,
+            ['field' => 'content', 'texts' => [9]],
+        ));
+    }
+
+    public function testItRefusesASelectionWithoutTheContentItNames(): void
+    {
+        self::expectException(UnprocessableEntityHttpException::class);
+
+        self::factory()->create(new ChatPayload(
+            [['role' => 'user', 'content' => 'Revisa solo la selección.']],
+            ['type' => 'post', 'id' => 'post-1'],
+            false,
+            ['field' => 'content', 'texts' => [0]],
+        ));
+    }
+
+    public function testItRefusesASelectionOutsideAContentField(): void
+    {
+        self::expectException(UnprocessableEntityHttpException::class);
+
+        self::factory()->create(new ChatPayload(
+            [['role' => 'user', 'content' => 'Revisa solo la selección.']],
+            ['type' => 'post', 'id' => 'post-1', 'contents' => ['content' => self::document()]],
+            false,
+            ['field' => 'title', 'texts' => [0]],
+        ));
+    }
+
+    public function testItRefusesASelectionThatDoesNotNameAFieldAndItsBlocks(): void
+    {
+        self::expectException(UnprocessableEntityHttpException::class);
+
+        self::factory()->create(new ChatPayload(
+            [['role' => 'user', 'content' => 'Revisa solo la selección.']],
+            ['type' => 'post', 'id' => 'post-1', 'contents' => ['content' => self::document()]],
+            false,
+            ['field' => 'content'],
+        ));
+    }
+
+    public function testItRefusesASelectionWithoutAResource(): void
+    {
+        self::expectException(UnprocessableEntityHttpException::class);
+
+        self::factory()->create(new ChatPayload(
+            [['role' => 'user', 'content' => 'Revisa solo la selección.']],
+            null,
+            false,
+            ['field' => 'content', 'texts' => [0]],
+        ));
+    }
+
     public function testItRefusesAMessageThatIsNotAnObject(): void
     {
         self::expectException(UnprocessableEntityHttpException::class);
@@ -247,6 +321,17 @@ final class ChatInputFactoryTest extends TestCase
     {
         return json_encode(
             new TiptapRichText()->toTiptap(RichText::fromArray(RichTextMother::stored(RichTextMother::paragraph('Hola')))->toArray()),
+            \JSON_THROW_ON_ERROR,
+        );
+    }
+
+    private static function documentWithTwoParagraphs(): string
+    {
+        return json_encode(
+            new TiptapRichText()->toTiptap(RichText::fromArray(RichTextMother::stored(
+                RichTextMother::paragraph('Uno'),
+                RichTextMother::paragraph('Dos'),
+            ))->toArray()),
             \JSON_THROW_ON_ERROR,
         );
     }

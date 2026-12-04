@@ -1,5 +1,6 @@
 /**
- * @typedef {{field: string, kind: 'field'|'content', label: string, value: string}} Action
+ * @typedef {{text: number, before: string, after: string, reason: string, losesFormatting: boolean}} Change
+ * @typedef {{field: string, kind: 'field'|'content', label: string, reason: string, value: string, previous?: string, changes?: Change[]}} Action
  */
 
 /**
@@ -10,13 +11,52 @@ const isRecord = (value) => typeof value === 'object' && value !== null;
 
 /**
  * @param {unknown} value
+ * @returns {value is Change}
+ */
+const isChange = (value) => isRecord(value)
+    && typeof value.text === 'number'
+    && typeof value.before === 'string'
+    && typeof value.after === 'string'
+    && typeof value.reason === 'string'
+    && typeof value.losesFormatting === 'boolean';
+
+/**
+ * @param {unknown} value
  * @returns {value is Action}
  */
 const isAction = (value) => isRecord(value)
     && typeof value.field === 'string'
     && (value.kind === 'field' || value.kind === 'content')
     && typeof value.label === 'string'
-    && typeof value.value === 'string';
+    && typeof value.value === 'string'
+    && (undefined === value.reason || typeof value.reason === 'string')
+    && (undefined === value.previous || typeof value.previous === 'string')
+    && (undefined === value.changes || (Array.isArray(value.changes) && value.changes.every(isChange)));
+
+/**
+ * @param {Action & Record<string, unknown>} action
+ * @returns {Action}
+ */
+const actionOf = (action) => {
+    /** @type {Action} */
+    const answer = {
+        field: action.field,
+        kind: action.kind,
+        label: action.label,
+        reason: typeof action.reason === 'string' ? action.reason.trim() : '',
+        value: action.value,
+    };
+
+    if (typeof action.previous === 'string') {
+        answer.previous = action.previous;
+    }
+
+    if (Array.isArray(action.changes)) {
+        answer.changes = action.changes;
+    }
+
+    return answer;
+};
 
 /**
  * The warnings the endpoint names, which the panel tells in its own words.
@@ -42,7 +82,7 @@ export const answerOf = (value) => {
 
     return {
         reply: typeof value.reply === 'string' ? value.reply.trim() : '',
-        actions: Array.isArray(value.actions) ? value.actions.filter(isAction) : [],
+        actions: Array.isArray(value.actions) ? value.actions.filter(isAction).map(actionOf) : [],
         warnings: warningsOf(value.warnings),
     };
 };

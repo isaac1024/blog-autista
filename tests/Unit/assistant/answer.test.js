@@ -9,7 +9,7 @@ test('reads the words, the actions and the warnings of an answer', () => {
         warnings: ['  field  ', 'content'],
     }), {
         reply: 'Hello.',
-        actions: [{ field: 'title', kind: 'field', label: 'Option', value: 'Value' }],
+        actions: [{ field: 'title', kind: 'field', label: 'Option', reason: '', value: 'Value' }],
         warnings: ['field', 'content'],
     });
 });
@@ -20,7 +20,7 @@ test('keeps the kind of a content action', () => {
         actions: [{ field: 'caption', kind: 'content', label: 'Caption', value: '{}' }],
     })?.actions;
 
-    assert.deepEqual(actions, [{ field: 'caption', kind: 'content', label: 'Caption', value: '{}' }]);
+    assert.deepEqual(actions, [{ field: 'caption', kind: 'content', label: 'Caption', reason: '', value: '{}' }]);
 });
 
 test('drops the actions that are not one', () => {
@@ -33,7 +33,28 @@ test('drops the actions that are not one', () => {
             null,
             'no',
         ],
-    })?.actions, [{ field: 'title', kind: 'field', label: 'Option', value: 'Value' }]);
+    })?.actions, [{ field: 'title', kind: 'field', label: 'Option', reason: '', value: 'Value' }]);
+});
+
+test('keeps the reason, the previous value and the changes of an action', () => {
+    assert.deepEqual(answerOf({
+        reply: 'Hello.',
+        actions: [{
+            field: 'content',
+            kind: 'content',
+            label: 'Review',
+            reason: 'It reads better.',
+            value: '{}',
+            changes: [{ text: 0, before: 'Before', after: 'After', reason: 'Clearer.', losesFormatting: true }],
+        }],
+    })?.actions, [{
+        field: 'content',
+        kind: 'content',
+        label: 'Review',
+        reason: 'It reads better.',
+        value: '{}',
+        changes: [{ text: 0, before: 'Before', after: 'After', reason: 'Clearer.', losesFormatting: true }],
+    }]);
 });
 
 test('answers nothing when the value is not an answer', () => {

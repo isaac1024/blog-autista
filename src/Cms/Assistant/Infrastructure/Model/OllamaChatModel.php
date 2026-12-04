@@ -13,6 +13,7 @@ use Symfony\AI\Platform\Capability;
 use Symfony\AI\Platform\Message\Content\Image;
 use Symfony\AI\Platform\Message\Message;
 use Symfony\AI\Platform\Message\MessageBag;
+use Symfony\AI\Platform\Result\ToolCallResult;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
@@ -53,7 +54,7 @@ final readonly class OllamaChatModel implements TextModel
         $capabilities = [
             Capability::INPUT_MESSAGES,
             Capability::OUTPUT_TEXT,
-            Capability::OUTPUT_STREAMING,
+            Capability::TOOL_CALLING,
         ];
 
         if ($seesImage) {
@@ -79,7 +80,22 @@ final readonly class OllamaChatModel implements TextModel
                 $this->httpClient->withOptions(['timeout' => self::TIMEOUT, 'max_duration' => self::MAX_DURATION]),
             );
 
-            return $platform->invoke($model, $conversation, ['temperature' => 0.4, 'think' => $reasoning->isOn()])->asText();
+            $result = $platform->invoke($model, $conversation, [
+                'temperature' => 0.4,
+                'think' => $reasoning->isOn(),
+                'tools' => [ProposeActions::tool()],
+            ]);
+            $content = $result->getResult();
+
+            if ($content instanceof ToolCallResult) {
+                foreach ($content->getContent() as $call) {
+                    if ('propose_actions' === $call->getName()) {
+                        return json_encode($call->getArguments(), \JSON_THROW_ON_ERROR);
+                    }
+                }
+            }
+
+            return $result->asText();
         } catch (\Throwable $error) {
             throw AssistantUnavailable::because($error);
         }

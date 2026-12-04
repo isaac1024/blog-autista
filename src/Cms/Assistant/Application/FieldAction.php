@@ -6,7 +6,8 @@ namespace Cms\Assistant\Application;
 
 /**
  * A value the assistant offers for a field of the form, which the editor
- * applies when they choose it.
+ * applies when they choose it, with what the field holds now and why the
+ * change is worth making.
  */
 final readonly class FieldAction
 {
@@ -14,5 +15,7 @@ final readonly class FieldAction
         public string $field,
         public string $label,
         public string $value,
+        public string $previous,
+        public string $reason,
     ) {}
 }

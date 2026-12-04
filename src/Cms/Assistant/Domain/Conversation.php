@@ -24,8 +24,8 @@ final readonly class Conversation
      * Builds the conversation from what the panel sends, once the adapter has
      * stored the documents in the rich text format.
      *
-     * @param list<array{role: string, content: string}>                                                                                                $messages
-     * @param null|array{id: string, type: string, fields: array<string, string>, tags: list<string>, contents: array<string, array<array-key, mixed>>} $resource
+     * @param list<array{role: string, content: string}>                                                                                                                                      $messages
+     * @param null|array{id: string, type: string, fields: array<string, string>, tags: list<string>, contents: array<string, array<array-key, mixed>>, selection?: array<string, list<int>>} $resource
      */
     public static function fromPrimitives(array $messages, ?array $resource): self
     {
@@ -40,6 +40,7 @@ final readonly class Conversation
                 $resource['fields'],
                 $resource['tags'],
                 array_map(static fn (array $content): RichText => RichText::fromArray($content), $resource['contents']),
+                $resource['selection'] ?? [],
             ),
         );
     }

@@ -47,6 +47,13 @@ final class AssistantTest extends TestCase
         self::assertSame('cms.assistant.applied_content', $labels['appliedContent']);
         self::assertSame('cms.assistant.prepared', $labels['prepared']);
         self::assertSame('cms.assistant.empty', $labels['empty']);
+        self::assertSame('cms.assistant.reason', $labels['reason']);
+        self::assertSame('cms.assistant.before', $labels['before']);
+        self::assertSame('cms.assistant.after', $labels['after']);
+        self::assertSame('cms.assistant.format_warning', $labels['formatWarning']);
+        self::assertSame('cms.assistant.undo', $labels['undo']);
+        self::assertSame('cms.assistant.selection', $labels['selection']);
+        self::assertSame('cms.assistant.changes', $labels['changes']);
         self::assertSame('cms.assistant.field.meta_description', $labels['metaDescription']);
         self::assertSame('cms.assistant.field.alt', $labels['alt']);
         self::assertSame('cms.assistant.field.caption', $labels['caption']);
@@ -60,6 +67,8 @@ final class AssistantTest extends TestCase
             'field' => 'cms.assistant.warnings.field',
             'content' => 'cms.assistant.warnings.content',
             'content_partial' => 'cms.assistant.warnings.content_partial',
+            'reason' => 'cms.assistant.warnings.reason',
+            'selection' => 'cms.assistant.warnings.selection',
         ], $labels['warnings']);
     }
 

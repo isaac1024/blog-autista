@@ -44,4 +44,18 @@ final class ContentOutlineTest extends TestCase
             '[9] Tabla, fila 1, columna 2: «x»',
         ]), new ContentOutline()->outline($content));
     }
+
+    public function testItShowsOnlyTheSelectedUnits(): void
+    {
+        $content = RichText::fromArray(RichTextMother::stored(
+            RichTextMother::paragraph('Uno'),
+            RichTextMother::paragraph('Dos'),
+            RichTextMother::paragraph('Tres'),
+        ));
+
+        self::assertSame(
+            "[0] Párrafo: «Uno»\n[2] Párrafo: «Tres»",
+            new ContentOutline()->outline($content, [0, 2]),
+        );
+    }
 }

@@ -155,12 +155,12 @@
     {% set assistantForm = 'external-form' %}
 {% endif %}
 {% set assistantSuggestions = {
-    post: ['review', 'spelling', 'meta', 'image'],
-    page: ['review', 'spelling', 'meta', 'image'],
+    post: ['review', 'improve', 'spelling', 'develop', 'meta', 'image'],
+    page: ['review', 'improve', 'spelling', 'develop', 'meta', 'image'],
     image: ['alt', 'caption', 'review'],
     section: ['name', 'meta', 'review'],
     tag: ['name', 'meta', 'review'],
-    author: ['bio', 'meta', 'review'],
+    author: ['bio', 'review', 'improve', 'meta'],
     external: ['summary', 'title', 'review'],
     general: ['next', 'angles', 'tone'],
 }[assistantKind ?? 'general'] %}

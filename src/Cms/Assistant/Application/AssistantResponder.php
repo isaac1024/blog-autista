@@ -13,6 +13,7 @@ use Cms\Assistant\Domain\Conversation;
 use Cms\Assistant\Domain\FieldRules;
 use Cms\Assistant\Domain\InvalidFieldAction;
 use Cms\Assistant\Domain\ModelAnswer;
+use Cms\Assistant\Domain\QuotedFragment;
 use Cms\Assistant\Domain\Reasoning;
 use Cms\Assistant\Domain\ResourceSnapshot;
 
@@ -36,6 +37,8 @@ final readonly class AssistantResponder
     private const int MAX_VALUE = 20000;
 
     private const int MAX_LABEL = 120;
+
+    private const int MAX_REASON = 600;
 
     private Conversation $conversation;
 
@@ -152,6 +155,7 @@ final readonly class AssistantResponder
     private function fieldAction(array $raw, string $field, ResourceSnapshot $resource, array &$warnings): ?FieldAction
     {
         $value = $raw['value'] ?? null;
+        $reason = $this->reason($raw);
 
         if (!\is_string($value) || mb_strlen($value) > self::MAX_VALUE) {
             $warnings[] = AssistantWarning::Field;
@@ -159,8 +163,20 @@ final readonly class AssistantResponder
             return null;
         }
 
+        if ('' === $reason) {
+            $warnings[] = AssistantWarning::Reason;
+
+            return null;
+        }
+
         try {
-            return new FieldAction($field, $this->label($raw), FieldRules::normalize($resource->kind, $field, $value));
+            return new FieldAction(
+                $field,
+                $this->label($raw),
+                FieldRules::normalize($resource->kind, $field, $value),
+                $resource->fields[$field] ?? '',
+                $reason,
+            );
         } catch (InvalidFieldAction) {
             $warnings[] = AssistantWarning::Field;
 
@@ -184,15 +200,48 @@ final readonly class AssistantResponder
         }
 
         try {
-            $edited = new ContentEditor()->apply($content, $this->edits($edits));
+            $corrections = $this->edits($edits);
 
-            if (!ContentRules::fits($resource->kind, $field, $edited)) {
+            if ([] === $corrections) {
                 $warnings[] = AssistantWarning::Content;
 
                 return null;
             }
 
-            return new ContentAction($field, $this->label($raw), $edited);
+            $selection = $resource->selection[$field] ?? [];
+
+            foreach ($corrections as $correction) {
+                if ('' === $correction->reason) {
+                    $warnings[] = AssistantWarning::Reason;
+
+                    return null;
+                }
+
+                if ([] !== $selection && !\in_array($correction->text, $selection, true)) {
+                    $warnings[] = AssistantWarning::Selection;
+
+                    return null;
+                }
+            }
+
+            $revision = new ContentEditor()->revise($content, $corrections);
+
+            if (!ContentRules::fits($resource->kind, $field, $revision->content)) {
+                $warnings[] = AssistantWarning::Content;
+
+                return null;
+            }
+
+            $reason = $this->reason($raw);
+
+            if ('' === $reason) {
+                $reason = implode(' ', array_values(array_unique(array_map(
+                    static fn (ContentEdit $correction): string => $correction->reason,
+                    $corrections,
+                ))));
+            }
+
+            return new ContentAction($field, $this->label($raw), $reason, $revision->content, $revision->changes);
         } catch (ContentEditFailed) {
             $warnings[] = AssistantWarning::Content;
 
@@ -237,16 +286,25 @@ final readonly class AssistantResponder
         $text = $edit['text'] ?? null;
         $replace = $edit['replace'] ?? null;
         $find = $edit['find'] ?? null;
+        $reason = $this->reason($edit);
 
         if (!\is_int($text) || $text < 0 || !\is_string($replace) || mb_strlen($replace) > self::MAX_REPLACE) {
             throw ContentEditFailed::malformed($index);
+        }
+
+        if ('' === $find) {
+            $find = null;
+        }
+
+        if (null !== $find && \is_string($find)) {
+            $find = QuotedFragment::unquote($find);
         }
 
         if (null !== $find && (!\is_string($find) || '' === $find || mb_strlen($find) > self::MAX_FIND)) {
             throw ContentEditFailed::malformed($index);
         }
 
-        return new ContentEdit($text, null === $find ? null : $find, $replace);
+        return new ContentEdit($text, $find, $replace, $reason);
     }
 
     /**
@@ -255,6 +313,18 @@ final readonly class AssistantResponder
     private function label(array $raw): string
     {
         return \is_string($raw['label'] ?? null) ? mb_substr(trim($raw['label']), 0, self::MAX_LABEL) : '';
+    }
+
+    /**
+     * @param array<array-key, mixed> $raw
+     */
+    private function reason(array $raw): string
+    {
+        if (!\is_string($raw['reason'] ?? null)) {
+            return '';
+        }
+
+        return mb_substr(trim($raw['reason']), 0, self::MAX_REASON);
     }
 
     /**

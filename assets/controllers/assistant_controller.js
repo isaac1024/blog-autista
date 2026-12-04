@@ -1,6 +1,7 @@
 import { Controller } from '@hotwired/stimulus';
 import { answerOf } from '../assistant/answer.js';
 import { applyContent, applyField } from '../assistant/apply.js';
+import { selectionOf } from '../assistant/selection.js';
 import { snapshot } from '../assistant/snapshot.js';
 import { forget, load, save } from '../assistant/storage.js';
 import { history, restored, stored, withMessage } from '../assistant/transcript.js';
@@ -8,7 +9,7 @@ import { history, restored, stored, withMessage } from '../assistant/transcript.
 /**
  * @typedef {import('../assistant/transcript.js').Message} Message
  * @typedef {import('../assistant/transcript.js').Snapshot} Snapshot
- * @typedef {import('../assistant/answer.js').Action & {button?: HTMLButtonElement, applied?: boolean}} Action
+ * @typedef {import('../assistant/answer.js').Action & {button?: HTMLButtonElement, card?: HTMLElement, undo?: HTMLButtonElement, applied?: boolean, undoValue?: string}} Action
  */
 
 /**
@@ -29,6 +30,16 @@ import { history, restored, stored, withMessage } from '../assistant/transcript.
  * @property {string} applied
  * @property {string} prepared
  * @property {string} empty
+ * @property {string} reason
+ * @property {string} before
+ * @property {string} after
+ * @property {string} formatWarning
+ * @property {string} undo
+ * @property {string} undone
+ * @property {string} undoStale
+ * @property {string} selection
+ * @property {string} clearSelection
+ * @property {string} changes
  * @property {Record<string, string>} warnings
  * @property {string} title
  * @property {string} slug
@@ -55,6 +66,8 @@ import { history, restored, stored, withMessage } from '../assistant/transcript.
  * @property {HTMLButtonElement} stopTarget
  * @property {HTMLInputElement} thinkingTarget
  * @property {HTMLElement} statusTarget
+ * @property {HTMLElement} selectionTarget
+ * @property {HTMLElement} selectionTextTarget
  * @property {HTMLButtonElement[]} toggleTargets
  * @property {Labels} labels
  * @property {string} endpoint
@@ -66,6 +79,8 @@ import { history, restored, stored, withMessage } from '../assistant/transcript.
  * @property {AbortController|null} pending
  * @property {Message|null} pendingMessage
  * @property {string} pendingText
+ * @property {{field: string, texts: number[]}|null} selection
+ * @property {() => void} onSelectionChange
  * @property {number} turn
  * @property {HTMLElement|null} openedFrom
  * @property {(event: KeyboardEvent) => void} onKeydown
@@ -90,7 +105,7 @@ const DEFAULT_WIDTH = 24;
  * saving anything itself.
  */
 export default class extends BaseController {
-    static targets = ['panel', 'resizer', 'backdrop', 'empty', 'messages', 'scroll', 'input', 'send', 'stop', 'thinking', 'status', 'toggle'];
+    static targets = ['panel', 'resizer', 'backdrop', 'empty', 'messages', 'scroll', 'selection', 'selectionText', 'input', 'send', 'stop', 'thinking', 'status', 'toggle'];
 
     connect() {
         const data = this.panelTarget.dataset;
@@ -108,11 +123,14 @@ export default class extends BaseController {
         this.pending = null;
         this.pendingMessage = null;
         this.pendingText = '';
+        this.selection = null;
         this.turn = 0;
         this.openedFrom = null;
         this.renderAll();
+        this.renderSelection();
         this.showIfWide();
         this.panelTarget.addEventListener('keydown', this.onKeydown);
+        document.addEventListener('selectionchange', this.onSelectionChange);
     }
 
     disconnect() {
@@ -123,6 +141,7 @@ export default class extends BaseController {
         pending?.abort();
         document.removeEventListener('pointermove', this.onResize);
         document.removeEventListener('pointerup', this.stopResize);
+        document.removeEventListener('selectionchange', this.onSelectionChange);
         this.panelTarget.removeEventListener('keydown', this.onKeydown);
     }
 
@@ -131,6 +150,23 @@ export default class extends BaseController {
         if (event.key === 'Escape') {
             this.closePanel();
         }
+    };
+
+    onSelectionChange = () => {
+        const form = this.formElement();
+
+        if (form === null) {
+            return;
+        }
+
+        const selection = selectionOf(window, form);
+
+        if (selection === null) {
+            return;
+        }
+
+        this.selection = selection;
+        this.renderSelection();
     };
 
     /** @param {Event} event */
@@ -253,6 +289,8 @@ export default class extends BaseController {
             return;
         }
 
+        this.selection = null;
+        this.renderSelection();
         this.inputTarget.value = prompt;
         void this.submit();
     }
@@ -293,6 +331,27 @@ export default class extends BaseController {
         this.announce(this.labels.stopped);
     }
 
+    clearSelection() {
+        this.selection = null;
+        this.renderSelection();
+        this.inputTarget.focus();
+    }
+
+    renderSelection() {
+        this.selectionTarget.hidden = this.selection === null;
+        this.selectionTarget.classList.toggle('hidden', this.selection === null);
+        this.selectionTarget.classList.toggle('flex', this.selection !== null);
+
+        if (this.selection === null) {
+            this.selectionTextTarget.textContent = '';
+
+            return;
+        }
+
+        const count = this.selection.texts.length;
+        this.selectionTextTarget.textContent = this.labels.selection.replace('{count}', String(count));
+    }
+
     newChat() {
         const pending = this.pending;
 
@@ -304,8 +363,10 @@ export default class extends BaseController {
 
         this.setWaiting(false);
         this.messages = [];
+        this.selection = null;
         forget(window.sessionStorage, this.key);
         this.renderAll();
+        this.renderSelection();
         this.inputTarget.value = '';
         this.announce('');
         this.inputTarget.focus();
@@ -339,6 +400,8 @@ export default class extends BaseController {
         this.pendingText = text;
         const turn = ++this.turn;
         const answer = this.fetchAnswer(turn);
+        this.selection = null;
+        this.renderSelection();
 
         try {
             const data = await answer;
@@ -427,7 +490,7 @@ export default class extends BaseController {
         }
     }
 
-    /** @returns {{_token: string, messages: {role: string, content: string}[], resource: null|Record<string, unknown>, thinking: boolean}} */
+    /** @returns {{_token: string, messages: {role: string, content: string}[], resource: null|Record<string, unknown>, thinking: boolean, selection: {field: string, texts: number[]}|null}} */
     body() {
         const form = this.formElement();
         const resource = form === null ? null : snapshot(form);
@@ -438,6 +501,7 @@ export default class extends BaseController {
             messages: history(this.messages),
             resource: target,
             thinking: this.thinkingTarget.checked,
+            selection: this.resource === '' ? null : this.selection,
         };
     }
 
@@ -513,16 +577,38 @@ export default class extends BaseController {
     actionElement(action, message) {
         const card = document.createElement('div');
         card.className = 'flex flex-col gap-2 rounded-card border border-border bg-bg p-3';
+        action.card = card;
         const title = document.createElement('p');
         title.className = 'm-0 font-bold';
         title.textContent = action.label === '' ? this.fieldLabel(action.field) : `${this.fieldLabel(action.field)} · ${action.label}`;
         card.append(title);
 
-        if (action.kind !== 'content') {
-            const value = document.createElement('p');
-            value.className = 'm-0 whitespace-pre-line text-[0.9375rem] text-muted';
-            value.textContent = action.value;
-            card.append(value);
+        if (action.reason !== '') {
+            const reason = document.createElement('p');
+            reason.className = 'm-0 text-[0.9375rem] text-text';
+            reason.textContent = action.reason;
+            card.append(reason);
+        }
+
+        if (action.kind === 'content' && action.changes !== undefined) {
+            const count = document.createElement('p');
+            count.className = 'm-0 text-[0.8125rem] font-bold uppercase tracking-wide text-muted';
+            count.textContent = this.labels.changes.replace('{count}', String(action.changes.length));
+            card.append(count);
+
+            for (const change of action.changes) {
+                card.append(this.changeElement(change));
+            }
+        } else if (action.kind !== 'content') {
+            if (action.previous !== undefined) {
+                card.append(this.previewElement(this.labels.before, action.previous, 'line-through'));
+                card.append(this.previewElement(this.labels.after, action.value, ''));
+            } else {
+                const value = document.createElement('p');
+                value.className = 'm-0 whitespace-pre-line text-[0.9375rem] text-muted';
+                value.textContent = action.value;
+                card.append(value);
+            }
         }
 
         const button = document.createElement('button');
@@ -534,6 +620,53 @@ export default class extends BaseController {
         card.append(button);
 
         return card;
+    }
+
+    /**
+     * @param {string} title
+     * @param {string} text
+     * @param {string} decoration
+     * @returns {HTMLElement}
+     */
+    previewElement(title, text, decoration) {
+        const block = document.createElement('div');
+        block.className = 'flex flex-col gap-1';
+        const heading = document.createElement('p');
+        heading.className = 'm-0 text-[0.8125rem] font-bold uppercase tracking-wide text-muted';
+        heading.textContent = title;
+        const value = document.createElement('p');
+        value.className = `m-0 whitespace-pre-line text-[0.9375rem] text-text ${decoration}`;
+        value.textContent = text === '' ? '—' : text;
+        block.append(heading, value);
+
+        return block;
+    }
+
+    /**
+     * @param {import('../assistant/answer.js').Change} change
+     * @returns {HTMLElement}
+     */
+    changeElement(change) {
+        const block = document.createElement('div');
+        block.className = 'flex flex-col gap-1 border-t border-divider pt-2';
+        block.append(this.previewElement(this.labels.before, change.before, 'line-through'));
+        block.append(this.previewElement(this.labels.after, change.after, ''));
+
+        if (change.reason !== '') {
+            const reason = document.createElement('p');
+            reason.className = 'm-0 text-[0.9375rem] text-muted';
+            reason.textContent = change.reason;
+            block.append(reason);
+        }
+
+        if (change.losesFormatting) {
+            const warning = document.createElement('p');
+            warning.className = 'm-0 text-[0.9375rem] font-bold text-accent';
+            warning.textContent = this.labels.formatWarning;
+            block.append(warning);
+        }
+
+        return block;
     }
 
     /**
@@ -561,6 +694,12 @@ export default class extends BaseController {
             return;
         }
 
+        if (undefined !== action.changes && action.changes.some((change) => change.losesFormatting) && !window.confirm(this.labels.formatWarning)) {
+            return;
+        }
+
+        const undoValue = current;
+
         if (action.kind === 'content') {
             if (!applyContent(form, action.value, action.field)) {
                 this.announce(this.labels.invalid);
@@ -568,7 +707,7 @@ export default class extends BaseController {
                 return;
             }
 
-            this.markApplied(action);
+            this.markApplied(action, undoValue);
             this.announce(this.labels.appliedContent);
             return;
         }
@@ -579,17 +718,98 @@ export default class extends BaseController {
             return;
         }
 
-        this.markApplied(action);
+        this.markApplied(action, undoValue);
         this.announce(this.labels.appliedField);
     }
 
-    /** @param {Action} action */
-    markApplied(action) {
+    /**
+     * @param {Action} action
+     * @param {string|undefined} undoValue
+     */
+    markApplied(action, undoValue) {
         action.applied = true;
+        action.undoValue = undoValue;
 
         if (undefined !== action.button) {
             action.button.disabled = true;
             action.button.textContent = this.labels.applied;
+        }
+
+        if (undefined === action.card || undefined === undoValue) {
+            return;
+        }
+
+        if (undefined !== action.undo) {
+            action.undo.disabled = false;
+
+            return;
+        }
+
+        const undo = document.createElement('button');
+        undo.type = 'button';
+        undo.className = 'min-h-11 cursor-pointer self-start rounded-control border border-border bg-bg px-3 text-[0.9375rem] font-bold text-text hover:border-accent hover:text-accent';
+        undo.textContent = this.labels.undo;
+        undo.addEventListener('click', () => { this.undo(action); });
+        action.undo = undo;
+        action.card.append(undo);
+    }
+
+    /** @param {Action} action */
+    undo(action) {
+        const form = this.formElement();
+
+        if (form === null || undefined === action.undoValue) {
+            return;
+        }
+
+        const field = form.elements.namedItem(action.field);
+        const current = action.kind === 'content'
+            ? field instanceof HTMLInputElement ? field.value : ''
+            : field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement || field instanceof HTMLSelectElement ? field.value : '';
+        const changed = action.kind === 'content'
+            ? !this.sameContent(current, action.value)
+            : current !== action.value;
+
+        if (changed) {
+            this.announce(this.labels.undoStale);
+
+            return;
+        }
+
+        const applied = action.kind === 'content'
+            ? applyContent(form, action.undoValue, action.field)
+            : applyField(form, { field: action.field, kind: 'field', label: action.label, reason: action.reason, value: action.undoValue });
+
+        if (!applied) {
+            this.announce(this.labels.invalid);
+
+            return;
+        }
+
+        action.applied = false;
+        action.undoValue = undefined;
+
+        if (undefined !== action.button) {
+            action.button.disabled = false;
+            action.button.textContent = this.labels.apply;
+        }
+
+        if (undefined !== action.undo) {
+            action.undo.disabled = true;
+        }
+
+        this.announce(this.labels.undone);
+    }
+
+    /**
+     * @param {string} first
+     * @param {string} second
+     */
+    sameContent(first, second) {
+        try {
+            return JSON.stringify(JSON.parse(first)) === JSON.stringify(JSON.parse(second));
+        } catch {
+            return first === second;
         }
     }
 

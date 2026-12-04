@@ -21,6 +21,8 @@ final readonly class PromptFile implements SystemPrompt
     public function __construct(
         #[Autowire('%kernel.project_dir%/prompts/cms-assistant.md')]
         private string $path,
+        #[Autowire('%kernel.project_dir%/prompts/cms-voice.md')]
+        private ?string $voicePath = null,
     ) {}
 
     #[\Override]
@@ -36,6 +38,14 @@ final readonly class PromptFile implements SystemPrompt
             throw AssistantUnavailable::promptMissing($this->path);
         }
 
+        $voicePath = $this->voicePath ?? \dirname($this->path).'/cms-voice.md';
+        $voice = is_readable($voicePath) ? file_get_contents($voicePath) : false;
+
+        if (false === $voice) {
+            throw AssistantUnavailable::promptMissing($voicePath);
+        }
+
+        $prompt = rtrim($prompt)."\n\n".rtrim($voice);
         $context = "## Contexto del blog\n".$digest;
 
         if (null !== $resource) {
@@ -72,7 +82,12 @@ final readonly class PromptFile implements SystemPrompt
         $sections = [];
 
         foreach ($outlines as $field => $outline) {
-            $sections[] = \sprintf("#### %s (`%s`)\n%s", PromptLabels::content($resource->kind, $field), $field, $outline);
+            $selected = $resource->selection[$field] ?? [];
+            $note = [] === $selected
+                ? ''
+                : "\nEl editor ha seleccionado solo estos bloques: ".implode(', ', array_map(static fn (int $text): string => '['.$text.']', $selected)).'. No propongas cambios fuera de ellos.';
+
+            $sections[] = \sprintf("#### %s (`%s`)%s\n%s", PromptLabels::content($resource->kind, $field), $field, $note, $outline);
         }
 
         return "\n\n".implode("\n\n", $sections);
@@ -84,11 +99,11 @@ final readonly class PromptFile implements SystemPrompt
 
         foreach ($kind->actionFields() as $field) {
             $limits = FieldRules::limits($kind, $field);
-            $lines[] = \sprintf('- `%s`: %s.', $field, self::rule($field, $limits));
+            $lines[] = \sprintf('- `%s`: %s; valor completo en `value` y un `reason` concreto.', $field, self::rule($field, $limits));
         }
 
         foreach ($kind->contentFields() as $field) {
-            $lines[] = \sprintf('- `%s`: contenido editable; usa `edits` con el número de bloque y `find`/`replace`, o solo `replace` para reescribir un bloque.', $field);
+            $lines[] = \sprintf('- `%s`: contenido editable; usa `edits` con el número de bloque, `find`/`replace` o solo `replace`, y un `reason` en cada edición.', $field);
         }
 
         return implode("\n", $lines);

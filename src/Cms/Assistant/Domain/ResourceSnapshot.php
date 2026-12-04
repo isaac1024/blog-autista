@@ -14,9 +14,10 @@ use Shared\Domain\RichText\RichText;
 final readonly class ResourceSnapshot
 {
     /**
-     * @param array<string, string>   $fields
-     * @param list<string>            $tags
-     * @param array<string, RichText> $contents
+     * @param array<string, string>    $fields
+     * @param list<string>             $tags
+     * @param array<string, RichText>  $contents
+     * @param array<string, list<int>> $selection the text units the editor selected, keyed by content field
      */
     public function __construct(
         public string $id,
@@ -24,5 +25,6 @@ final readonly class ResourceSnapshot
         public array $fields,
         public array $tags,
         public array $contents,
+        public array $selection = [],
     ) {}
 }

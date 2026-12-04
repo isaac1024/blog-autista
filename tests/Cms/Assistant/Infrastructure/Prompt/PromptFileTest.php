@@ -21,6 +21,10 @@ final class PromptFileTest extends TestCase
         $prompt = new PromptFile(self::PATH)->for(self::post(), ['content' => '[0] Párrafo: «La palabara rara»'], 'Blog: blog autista');
 
         self::assertStringContainsString('Asistente editorial del CMS', $prompt);
+        self::assertStringContainsString('Entrega la respuesta mediante la herramienta `propose_actions`', $prompt);
+        self::assertStringContainsString('No incluyas en `reply` la lista de acciones', $prompt);
+        self::assertStringContainsString('Guía de voz del blog', $prompt);
+        self::assertStringContainsString('Como buen autista que soy', $prompt);
         self::assertStringContainsString("## Contexto del blog\nBlog: blog autista", $prompt);
         self::assertStringContainsString("## Recurso actual\nTipo: Post", $prompt);
         self::assertStringContainsString('Título: Un título', $prompt);
@@ -29,9 +33,9 @@ final class PromptFileTest extends TestCase
         self::assertStringContainsString('#### Contenido (`content`)', $prompt);
         self::assertStringContainsString('[0] Párrafo: «La palabara rara»', $prompt);
         self::assertStringContainsString('### Campos que puedes proponer', $prompt);
-        self::assertStringContainsString('- `title`: entre 3 y 100 caracteres.', $prompt);
-        self::assertStringContainsString('- `slug`: minúsculas, números y guiones simples; entre 3 y 80 caracteres.', $prompt);
-        self::assertStringContainsString('- `meta_description`: hasta 200 caracteres.', $prompt);
+        self::assertStringContainsString('- `title`: entre 3 y 100 caracteres; valor completo en `value` y un `reason` concreto.', $prompt);
+        self::assertStringContainsString('- `slug`: minúsculas, números y guiones simples; entre 3 y 80 caracteres; valor completo en `value` y un `reason` concreto.', $prompt);
+        self::assertStringContainsString('- `meta_description`: hasta 200 caracteres; valor completo en `value` y un `reason` concreto.', $prompt);
         self::assertStringContainsString('- `content`: contenido editable', $prompt);
     }
 
@@ -40,7 +44,7 @@ final class PromptFileTest extends TestCase
         $prompt = new PromptFile(self::PATH)->for(self::image(), ['caption' => '[0] Párrafo: «El gato»'], 'Blog: blog autista');
 
         self::assertSame(
-            rtrim((string) file_get_contents(self::PATH))."\n\n## Contexto del blog\nBlog: blog autista\n\n## Recurso actual\nTipo: Imagen\nTexto alternativo: Un gato\nEtiquetas: (ninguna)\n\n### Contenido editable\n\n\n#### Pie de imagen (`caption`)\n[0] Párrafo: «El gato»\n\n### Campos que puedes proponer\n- `alt`: entre 1 y 125 caracteres.\n- `caption`: contenido editable; usa `edits` con el número de bloque y `find`/`replace`, o solo `replace` para reescribir un bloque.",
+            rtrim((string) file_get_contents(self::PATH))."\n\n".rtrim((string) file_get_contents(__DIR__.'/../../../../../prompts/cms-voice.md'))."\n\n## Contexto del blog\nBlog: blog autista\n\n## Recurso actual\nTipo: Imagen\nTexto alternativo: Un gato\nEtiquetas: (ninguna)\n\n### Contenido editable\n\n\n#### Pie de imagen (`caption`)\n[0] Párrafo: «El gato»\n\n### Campos que puedes proponer\n- `alt`: entre 1 y 125 caracteres; valor completo en `value` y un `reason` concreto.\n- `caption`: contenido editable; usa `edits` con el número de bloque, `find`/`replace` o solo `replace`, y un `reason` en cada edición.",
             $prompt,
         );
     }

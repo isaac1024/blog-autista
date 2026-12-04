@@ -69,13 +69,21 @@ final class AssistantChatControllerTest extends CmsWebTestCase
 
     public function testItAppliesTheContentEditsAndReturnsTheCanonicalDocument(): void
     {
-        $reply = <<<'TEXT'
-            He revisado el texto.
-
-            ```assistant-actions
-            {"actions":[{"field":"content","label":"Correcciones","edits":[{"text":0,"find":"palabara","replace":"palabra"}]}]}
-            ```
-            TEXT;
+        $reply = json_encode([
+            'reply' => 'He revisado el texto.',
+            'actions' => [[
+                'field' => 'content',
+                'label' => 'Correcciones',
+                'reason' => 'Motivo de la propuesta.',
+                'value' => null,
+                'edits' => [[
+                    'text' => 0,
+                    'find' => 'palabara',
+                    'replace' => 'palabra',
+                    'reason' => 'Motivo de la corrección.',
+                ]],
+            ]],
+        ], \JSON_THROW_ON_ERROR);
         $client = self::createAuthenticatedClient();
         self::getContainer()->set(ChatModel::class, self::model($reply));
         $content = $this->tiptap(RichText::fromArray(RichTextMother::stored(RichTextMother::paragraph('La palabara rara'))));
@@ -91,19 +99,73 @@ final class AssistantChatControllerTest extends CmsWebTestCase
         self::assertSame('content', $action['field'] ?? null);
         self::assertSame('content', $action['kind'] ?? null);
         self::assertSame('Correcciones', $action['label'] ?? null);
+        self::assertSame('Motivo de la propuesta.', $action['reason'] ?? null);
         self::assertIsString($action['value'] ?? null);
         self::assertSame(RichTextMother::stored(RichTextMother::paragraph('La palabra rara')), new TiptapRichText()->toStored($action['value']));
+        $changes = $action['changes'] ?? null;
+        self::assertIsArray($changes);
+        self::assertCount(1, $changes);
+        self::assertIsArray($changes[0]);
+        $change = $changes[0];
+        self::assertSame('La palabara rara', $change['before'] ?? null);
+        self::assertSame('La palabra rara', $change['after'] ?? null);
+        self::assertSame('Motivo de la corrección.', $change['reason'] ?? null);
+        self::assertFalse($change['losesFormatting'] ?? true);
+    }
+
+    public function testItSendsTheSelectedBlocksToTheModel(): void
+    {
+        $client = self::createAuthenticatedClient();
+        $model = self::model('Hola.');
+        self::getContainer()->set(ChatModel::class, $model);
+        $payload = $this->payload($this->csrfToken($client, 'cms_assistant_chat'), 'Revisa solo esto.', $this->tiptap(RichText::fromArray(RichTextMother::stored(RichTextMother::paragraph('Hola')))));
+        $payload['selection'] = ['field' => 'content', 'texts' => [0]];
+
+        $this->chat($client, $payload);
+
+        self::assertResponseIsSuccessful();
+        $resource = $model->conversation?->resource;
+        self::assertNotNull($resource);
+        self::assertSame(['content' => [0]], $resource->selection);
+    }
+
+    public function testItRefusesASelectionOutsideTheContent(): void
+    {
+        $client = self::createAuthenticatedClient();
+        $payload = $this->payload($this->csrfToken($client, 'cms_assistant_chat'), 'Revisa solo esto.', $this->tiptap(RichText::fromArray(RichTextMother::stored(RichTextMother::paragraph('Hola')))));
+        $payload['selection'] = ['field' => 'content', 'texts' => [4]];
+
+        $this->chat($client, $payload);
+
+        self::assertResponseStatusCodeSame(422);
     }
 
     public function testItPreparesTheAltTextAndTheCaptionOfAnImage(): void
     {
-        $reply = <<<'TEXT'
-            He revisado la imagen.
-
-            ```assistant-actions
-            {"actions":[{"field":"alt","label":"Alternativa","value":"Un gato negro"},{"field":"caption","label":"Pie","edits":[{"text":0,"find":"gato","replace":"gato negro"}]}]}
-            ```
-            TEXT;
+        $reply = json_encode([
+            'reply' => 'He revisado la imagen.',
+            'actions' => [
+                [
+                    'field' => 'alt',
+                    'label' => 'Alternativa',
+                    'reason' => 'Motivo de la propuesta.',
+                    'value' => 'Un gato negro',
+                    'edits' => [],
+                ],
+                [
+                    'field' => 'caption',
+                    'label' => 'Pie',
+                    'reason' => 'Motivo de la propuesta.',
+                    'value' => null,
+                    'edits' => [[
+                        'text' => 0,
+                        'find' => 'gato',
+                        'replace' => 'gato negro',
+                        'reason' => 'Motivo de la corrección.',
+                    ]],
+                ],
+            ],
+        ], \JSON_THROW_ON_ERROR);
         $client = self::createAuthenticatedClient();
         $model = self::model($reply);
         self::getContainer()->set(ChatModel::class, $model);
@@ -119,6 +181,8 @@ final class AssistantChatControllerTest extends CmsWebTestCase
         self::assertSame('alt', $answer['actions'][0]['field'] ?? null);
         self::assertSame('field', $answer['actions'][0]['kind'] ?? null);
         self::assertSame('Un gato negro', $answer['actions'][0]['value'] ?? null);
+        self::assertSame('Un gato', $answer['actions'][0]['previous'] ?? null);
+        self::assertSame('Motivo de la propuesta.', $answer['actions'][0]['reason'] ?? null);
         self::assertIsArray($answer['actions'][1]);
         self::assertSame('caption', $answer['actions'][1]['field'] ?? null);
         self::assertSame('content', $answer['actions'][1]['kind'] ?? null);
@@ -163,13 +227,16 @@ final class AssistantChatControllerTest extends CmsWebTestCase
 
     public function testItNamesWhatItCouldNotPrepare(): void
     {
-        $reply = <<<'TEXT'
-            Una respuesta.
-
-            ```assistant-actions
-            {"actions":[{"field":"title","value":"A"}]}
-            ```
-            TEXT;
+        $reply = json_encode([
+            'reply' => 'Una respuesta.',
+            'actions' => [[
+                'field' => 'title',
+                'label' => '',
+                'reason' => 'Demasiado corto.',
+                'value' => 'A',
+                'edits' => [],
+            ]],
+        ], \JSON_THROW_ON_ERROR);
         $client = self::createAuthenticatedClient();
         self::getContainer()->set(ChatModel::class, self::model($reply));
         $content = $this->tiptap(RichText::fromArray(RichTextMother::stored(RichTextMother::paragraph('Hola'))));

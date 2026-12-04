@@ -33,9 +33,17 @@ final readonly class ChatInputFactory
 
     public function create(ChatPayload $payload): ChatInput
     {
+        $resource = $this->resource($payload->resource);
+
+        if (null !== $resource) {
+            $resource['selection'] = new SelectionInput()->create($payload->selection, $resource);
+        } elseif (null !== $payload->selection && [] !== $payload->selection) {
+            throw new UnprocessableEntityHttpException('A selection needs a resource with content.');
+        }
+
         return new ChatInput(
             $this->messages($payload->messages),
-            $this->resource($payload->resource),
+            $resource,
             $payload->thinking ? Reasoning::On : Reasoning::Off,
         );
     }

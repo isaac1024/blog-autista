@@ -198,6 +198,7 @@ test('sending a message shows it, asks the endpoint with the resource and shows 
             },
         },
         thinking: false,
+        selection: null,
     });
     assert.equal(page.messages.querySelectorAll('li').length, 2);
     assert.equal(page.messages.textContent?.includes('Revisa el texto.'), true);
@@ -206,6 +207,53 @@ test('sending a message shows it, asks the endpoint with the resource and shows 
     assert.equal(page.empty.hidden, true);
     assert.equal(page.input.value, '');
     assert.equal(page.window.sessionStorage.getItem('assistant:post:1')?.includes('He revisado el texto.'), true);
+});
+
+test('the selection of the editor limits the request and is shown until it is sent', async () => {
+    const page = await open({ reply: 'Hola.' });
+    page.toggle.click();
+    await settle();
+    const input = page.form?.elements.namedItem('content');
+    const editor = page.form?.querySelector('[data-controller~="rich-text-editor"]');
+
+    if (input instanceof page.window.HTMLInputElement && editor instanceof page.window.HTMLElement) {
+        input.value = JSON.stringify({ type: 'doc', content: [
+            { type: 'paragraph', content: [{ type: 'text', text: 'Uno' }] },
+            { type: 'paragraph', content: [{ type: 'text', text: 'Dos' }] },
+            { type: 'paragraph', content: [{ type: 'text', text: 'Tres' }] },
+        ] });
+        const canvas = page.document.createElement('div');
+        canvas.dataset.richTextEditorTarget = 'editor';
+        const first = page.document.createElement('p');
+        first.textContent = 'Uno';
+        const second = page.document.createElement('p');
+        second.textContent = 'Dos';
+        const third = page.document.createElement('p');
+        third.textContent = 'Tres';
+        canvas.append(first, second, third);
+        editor.append(canvas);
+        const range = page.document.createRange();
+        range.setStart(first, 0);
+        range.setEnd(second, 1);
+        const selection = page.window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        page.document.dispatchEvent(new page.window.Event('selectionchange'));
+        await settle();
+
+        const chip = page.document.querySelector('[data-assistant-target="selection"]');
+        assert.equal(chip instanceof page.window.HTMLElement ? chip.hidden : null, false);
+        assert.equal(chip?.textContent?.includes('Only the selection (2)'), true);
+    }
+
+    page.input.value = 'Revisa solo esto.';
+    page.submit();
+    await settle();
+    await settle();
+
+    assert.deepEqual(page.bodies[0].selection, { field: 'content', texts: [0, 1] });
+    const chip = page.document.querySelector('[data-assistant-target="selection"]');
+    assert.equal(chip instanceof page.window.HTMLElement ? chip.hidden : null, true);
 });
 
 test('reasoning is off by default and travels only when the editor turns it on', async () => {
@@ -310,6 +358,125 @@ test('a field action is applied to its field, never saved', async () => {
     assert.equal(told, 1);
     assert.equal(page.status.textContent, 'Field applied');
     assert.equal(page.messages.querySelector('button')?.disabled, true);
+});
+
+test('a field action shows why it changes the field and can be undone', async () => {
+    const page = await open({
+        actions: [{
+            field: 'meta_description',
+            kind: 'field',
+            label: 'Opción 1',
+            reason: 'Es más concreta.',
+            previous: 'Una descripción',
+            value: 'Una descripción nueva',
+        }],
+    });
+    page.toggle.click();
+    await settle();
+    page.input.value = 'Dame otra descripción.';
+    page.submit();
+    await settle();
+    await settle();
+
+    assert.equal(page.messages.textContent?.includes('Es más concreta.'), true);
+    assert.equal(page.messages.textContent?.includes('Before'), true);
+    assert.equal(page.messages.textContent?.includes('After'), true);
+    const field = page.form?.elements.namedItem('meta_description');
+    page.messages.querySelector('button')?.click();
+    await settle();
+
+    assert.equal(field instanceof page.window.HTMLTextAreaElement ? field.value : null, 'Una descripción nueva');
+    const applied = page.messages.querySelectorAll('button');
+    assert.equal(applied.length, 2);
+    assert.equal(applied[1].textContent, 'Undo');
+
+    applied[1].click();
+    await settle();
+
+    assert.equal(field instanceof page.window.HTMLTextAreaElement ? field.value : null, 'Una descripción');
+    assert.equal(page.status.textContent, 'Undone');
+});
+
+test('a whole rewrite that loses formatting asks before applying', async () => {
+    const content = '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Corregido"}]}]}';
+    const page = await open({
+        actions: [{
+            field: 'content',
+            kind: 'content',
+            label: 'Reescritura',
+            reason: 'Se lee mejor.',
+            value: content,
+            changes: [{ text: 0, before: 'Hola', after: 'Corregido', reason: 'Más claro.', losesFormatting: true }],
+        }],
+    });
+    page.toggle.click();
+    await settle();
+    page.input.value = 'Reescribe.';
+    page.submit();
+    await settle();
+    await settle();
+    const editor = page.form?.querySelector('[data-controller~="rich-text-editor"]');
+    /** @type {string[]} */
+    const applied = [];
+    editor?.addEventListener('rich-text:set-content', (event) => {
+        applied.push(/** @type {CustomEvent<{content: string}>} */ (event).detail.content);
+    });
+    let asked = '';
+    page.window.confirm = (message) => {
+        asked = String(message);
+
+        return false;
+    };
+
+    page.messages.querySelector('button')?.click();
+    await settle();
+
+    assert.equal(asked, 'This change loses formatting or links.');
+    assert.deepEqual(applied, []);
+
+    page.window.confirm = () => true;
+    page.messages.querySelector('button')?.click();
+    await settle();
+
+    assert.deepEqual(applied, [content]);
+});
+
+test('a content action can be undone while the editor still holds it', async () => {
+    const original = '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Hola"}]}]}';
+    const content = '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Corregido"}]}]}';
+    const page = await open({
+        actions: [{
+            field: 'content',
+            kind: 'content',
+            label: 'Correcciones',
+            reason: 'Corrige una errata.',
+            value: content,
+            changes: [{ text: 0, before: 'Hola', after: 'Corregido', reason: 'Corrige una errata.', losesFormatting: false }],
+        }],
+    });
+    page.toggle.click();
+    await settle();
+    page.input.value = 'Corrige.';
+    page.submit();
+    await settle();
+    await settle();
+    const hidden = page.form?.elements.namedItem('content');
+    const editor = page.form?.querySelector('[data-controller~="rich-text-editor"]');
+    editor?.addEventListener('rich-text:set-content', (event) => {
+        if (hidden instanceof page.window.HTMLInputElement) {
+            hidden.value = /** @type {CustomEvent<{content: string}>} */ (event).detail.content;
+        }
+    });
+    page.messages.querySelector('button')?.click();
+    await settle();
+
+    assert.equal(hidden instanceof page.window.HTMLInputElement ? hidden.value : null, content);
+    const buttons = page.messages.querySelectorAll('button');
+    buttons[1].click();
+    await settle();
+
+    assert.equal(hidden instanceof page.window.HTMLInputElement ? hidden.value : null, original);
+    assert.equal(page.status.textContent, 'Undone');
 });
 
 test('an image sends its alternative text and caption and applies a caption revision', async () => {

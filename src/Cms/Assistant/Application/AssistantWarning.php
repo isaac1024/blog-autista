@@ -17,4 +17,6 @@ enum AssistantWarning: string
     case Field = 'field';
     case Content = 'content';
     case ContentPartial = 'content_partial';
+    case Reason = 'reason';
+    case Selection = 'selection';
 }

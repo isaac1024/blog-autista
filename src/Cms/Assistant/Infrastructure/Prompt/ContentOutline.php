@@ -13,11 +13,18 @@ use Shared\Domain\RichText\RichText;
  */
 final readonly class ContentOutline
 {
-    public function outline(RichText $content): string
+    /**
+     * @param list<int> $selection the units the editor selected, or every unit when empty
+     */
+    public function outline(RichText $content, array $selection = []): string
     {
         $lines = [];
 
         foreach (ContentUnits::units($content->toArray()) as $unit) {
+            if ([] !== $selection && !\in_array($unit['index'] ?? null, $selection, true)) {
+                continue;
+            }
+
             $runs = \is_array($unit['runs'] ?? null) ? $unit['runs'] : [];
             $text = implode('', array_map(
                 static fn (mixed $run): string => \is_array($run) && \is_string($run['text'] ?? null) ? $run['text'] : '',

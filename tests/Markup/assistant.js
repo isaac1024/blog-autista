@@ -21,6 +21,16 @@ export const LABELS = {
     applied: 'Applied',
     prepared: 'Prepared',
     empty: 'Empty',
+    reason: 'Why',
+    before: 'Before',
+    after: 'After',
+    formatWarning: 'This change loses formatting or links.',
+    undo: 'Undo',
+    undone: 'Undone',
+    undoStale: 'The text changed after applying.',
+    selection: 'Only the selection ({count})',
+    clearSelection: 'Clear selection',
+    changes: 'Changes: {count}',
     warnings: {
         too_many: 'Too many',
         invalid: 'Invalid actions',
@@ -29,6 +39,8 @@ export const LABELS = {
         field: 'Field',
         content: 'Content',
         content_partial: 'Part of the content',
+        reason: 'Reason',
+        selection: 'Selection',
     },
     title: 'Title',
     slug: 'Slug',
@@ -66,6 +78,7 @@ export const assistant = ({ resource = '', form = '', labels = LABELS, children 
             <p role="status" data-assistant-target="status"></p>
         </div>
         <form data-action="assistant#send">
+            <div data-assistant-target="selection" hidden><span data-assistant-target="selectionText"></span><button type="button" data-action="assistant#clearSelection">Clear selection</button></div>
             <textarea data-assistant-target="input" data-action="keydown->assistant#sendOnEnter" maxlength="4000"></textarea>
             <label><input type="checkbox" data-assistant-target="thinking"> Reasoning</label>
             <button type="submit" data-assistant-target="send">Send</button>

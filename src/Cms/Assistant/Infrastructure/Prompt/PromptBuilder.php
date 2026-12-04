@@ -27,7 +27,7 @@ final readonly class PromptBuilder
 
         if (null !== $request->resource) {
             foreach ($request->resource->contents as $field => $content) {
-                $outlines[$field] = $this->outline->outline($content);
+                $outlines[$field] = $this->outline->outline($content, $request->resource->selection[$field] ?? []);
             }
         }
 

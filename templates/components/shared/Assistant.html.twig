@@ -38,6 +38,10 @@
     </div>
 
     <form class="flex flex-col gap-2 border-t border-divider p-4" data-action="assistant#send">
+        <div class="hidden items-center justify-between gap-2 rounded-control border border-divider bg-bg px-3 py-2 text-[0.9375rem] text-text" data-assistant-target="selection" hidden>
+            <span data-assistant-target="selectionText"></span>
+            <button class="cursor-pointer font-bold text-accent hover:underline" type="button" data-action="assistant#clearSelection">{{ 'cms.assistant.clear_selection'|trans }}</button>
+        </div>
         <label class="sr-only" for="assistant-input">{{ 'cms.assistant.placeholder'|trans }}</label>
         <textarea class="min-h-24 w-full resize-y rounded-control border border-border bg-bg px-3 py-2 text-[1rem] text-text focus-visible:border-accent" id="assistant-input" data-assistant-target="input" data-action="keydown->assistant#sendOnEnter" rows="2" maxlength="4000" placeholder="{{ 'cms.assistant.placeholder'|trans }}"></textarea>
         <div class="flex flex-wrap items-center justify-between gap-2">

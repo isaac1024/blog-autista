@@ -14,8 +14,8 @@ use Cms\Assistant\Domain\Reasoning;
 final readonly class ChatInput
 {
     /**
-     * @param list<array{role: string, content: string}>                                                                                                $messages
-     * @param null|array{id: string, type: string, fields: array<string, string>, tags: list<string>, contents: array<string, array<array-key, mixed>>} $resource
+     * @param list<array{role: string, content: string}>                                                                                                                                      $messages
+     * @param null|array{id: string, type: string, fields: array<string, string>, tags: list<string>, contents: array<string, array<array-key, mixed>>, selection?: array<string, list<int>>} $resource
      */
     public function __construct(
         public array $messages,

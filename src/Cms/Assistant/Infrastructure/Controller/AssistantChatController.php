@@ -63,15 +63,36 @@ final class AssistantChatController extends AbstractController
         $actions = [];
 
         foreach ($reply->fieldActions as $action) {
-            $actions[] = ['field' => $action->field, 'kind' => 'field', 'label' => $action->label, 'value' => $action->value];
+            $actions[] = [
+                'field' => $action->field,
+                'kind' => 'field',
+                'label' => $action->label,
+                'value' => $action->value,
+                'previous' => $action->previous,
+                'reason' => $action->reason,
+            ];
         }
 
         if (null !== $reply->contentAction) {
+            $changes = [];
+
+            foreach ($reply->contentAction->changes as $change) {
+                $changes[] = [
+                    'text' => $change->text,
+                    'before' => $change->before,
+                    'after' => $change->after,
+                    'reason' => $change->reason,
+                    'losesFormatting' => $change->losesFormatting,
+                ];
+            }
+
             $actions[] = [
                 'field' => $reply->contentAction->field,
                 'kind' => 'content',
                 'label' => $reply->contentAction->label,
+                'reason' => $reply->contentAction->reason,
                 'value' => json_encode($this->tiptapRichText->toTiptap($reply->contentAction->content->toArray()), \JSON_THROW_ON_ERROR),
+                'changes' => $changes,
             ];
         }
 
