@@ -1,7 +1,7 @@
 FROM php:8.5-fpm-trixie
 
 # Webhosting L lets you pick PHP 8.5 in konsoleH, on a Debian trixie base.
-# Symfony 8.1 requires PHP >= 8.4, so 8.5 is the closest match to production.
+# Symfony 8.2 requires PHP >= 8.4, so 8.5 is the closest match to production.
 
 # Reuse the developer's UID/GID for www-data. PHP-FPM drops privileges to this
 # user, so cache/log files created in the container remain writable on the host.

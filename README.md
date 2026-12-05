@@ -25,7 +25,7 @@ libraries both use.
 
 ## Stack
 
-- PHP 8.5, Symfony 8.1, Doctrine ORM with migrations, MariaDB 11.8, Redis.
+- PHP 8.5, Symfony 8.2, Doctrine ORM with migrations, MariaDB 11.8, Redis.
 - Server-rendered Twig with Symfony UX Twig Components, Stimulus and
   AssetMapper (no build step but Tailwind's).
 - Messenger and Scheduler driven by cron, as the hosting has no workers.

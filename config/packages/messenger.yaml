@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=../schema.json
 framework:
     messenger:
         # Messages that keep failing after their retries wait here, to be

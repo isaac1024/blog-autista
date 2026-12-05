@@ -99,7 +99,9 @@ test('a link wraps only selected text, and is held until there is some', async (
     editor.editor.commands.setTextSelection({ from: 1, to: 5 });
     assert.equal(editor.state('insertLink')[0], 'false');
 
-    editor.editor.commands.setNodeSelection(0);
+    // Tiptap 3.35 selects the text of a paragraph when asked to select the
+    // paragraph as a node, so the selection is emptied by moving it instead.
+    editor.editor.commands.setTextSelection('end');
     assert.equal(editor.state('insertLink')[0], 'true');
 });
 

@@ -153,7 +153,7 @@ final class ContentEditMap
             $result[] = [...$run, 'text' => mb_substr($text, 0, $prefixLength)];
         }
 
-        if ($start <= $position && $position < $end && '' !== $replace) {
+        if ($start <= $position && '' !== $replace) {
             $result[] = [...$run, 'text' => $replace];
         }
 

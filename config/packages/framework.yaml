@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=../schema.json
 # see https://symfony.com/doc/current/reference/configuration/framework.html
 framework:
     secret: '%env(APP_SECRET)%'
@@ -12,6 +13,9 @@ framework:
         save_path: '%kernel.project_dir%/var/sessions/%kernel.environment%'
         gc_probability: 1
         gc_maxlifetime: 28800
+        # Only what is passed to set() is saved: a value read from the session
+        # is a copy, so that a caller cannot change the session without saving.
+        isolate_attributes: true
 
     # What a request asks wrong, such as a bot sweeping for /wp-login.php, is
     # the client's, not a fault of the app: it is no error of the logs, nor

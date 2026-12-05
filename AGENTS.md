@@ -2,8 +2,8 @@
 
 This is a Symfony project. Check `composer.json` for the exact Symfony/PHP version
 in use, and read `symfony.lock` to see which recipes ran. Symfony is followed minor by minor
-(8.1, 8.2, 8.3…) as each comes out, within its support window, not held to
-an LTS: move the `8.1.*` constraints to the next minor once it is released,
+(8.2, 8.3, 8.4…) as each comes out, within its support window, not held to
+an LTS: move the `8.2.*` constraints to the next minor once it is released,
 with `composer check` and the full mutation runs green.
 
 ## Stack

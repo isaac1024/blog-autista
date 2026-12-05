@@ -39,6 +39,15 @@ when@test:
             arguments: [0, false]
             tags:
                 - { name: cache.pool, clearer: cache.default_clearer }
+        # The limiter of the login form of the framework keeps its counts in
+        # this pool, on disk by default. The tests run in parallel and share
+        # the directory: the clear of one worker wipes what another is still
+        # counting.
+        cache.rate_limiter:
+            class: Symfony\Component\Cache\Adapter\ArrayAdapter
+            arguments: [0, false]
+            tags:
+                - { name: cache.pool, clearer: cache.default_clearer }
 
     framework:
         cache:

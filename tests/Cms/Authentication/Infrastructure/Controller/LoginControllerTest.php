@@ -39,6 +39,9 @@ final class LoginControllerTest extends CmsWebTestCase
     public function testItThrottlesRepeatedFailures(): void
     {
         $client = self::createLoginClient();
+        // One kernel for every attempt, as the limiter keeps its counts across
+        // them.
+        $client->disableReboot();
         $client->request('GET', 'http://cms.blogautista.localhost/login');
 
         for ($attempt = 1; $attempt <= 6; ++$attempt) {

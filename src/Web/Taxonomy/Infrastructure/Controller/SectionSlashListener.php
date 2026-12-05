@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Web\Taxonomy\Infrastructure\Controller;
 
-use Symfony\Bundle\FrameworkBundle\Controller\RedirectController;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\KernelEvents;
+use Symfony\Component\Routing\Controller\RedirectController;
 
 /**
  * Hands the address of a section asked for without its final slash to
