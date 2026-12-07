@@ -218,6 +218,27 @@
         color: var(--color-selection-text);
     }
 
+    /*
+     * How text breaks into lines. Text blocks avoid a last line left with a
+     * word of its own, and headings get lines of even length. Both are
+     * inherited: a block sets its own only to keep its text on one line
+     * (whitespace-nowrap, truncate) or to balance a title that is no heading
+     * (text-balance). A browser without the last line rule (Firefox) wraps
+     * as it always did.
+     */
+    body {
+        text-wrap: pretty;
+    }
+
+    h1,
+    h2,
+    h3,
+    h4,
+    h5,
+    h6 {
+        text-wrap: balance;
+    }
+
     @media (prefers-reduced-motion: reduce) {
         *,
         *::before,
