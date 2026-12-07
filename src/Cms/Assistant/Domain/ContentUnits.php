@@ -78,50 +78,15 @@ final class ContentUnits
 
         switch ($type) {
             case 'paragraph':
-                $block['text'] = $visit($index++, ['type' => 'paragraph'], self::runs($block['text'] ?? null));
-
-                return $block;
-
             case 'heading':
-                $level = \is_int($block['level'] ?? null) ? $block['level'] : 2;
-                $block['text'] = $visit($index++, ['type' => 'heading', 'level' => $level], self::runs($block['text'] ?? null));
+                $block['text'] = $visit($index++, self::unit($block, $type), self::runs($block['text'] ?? null));
 
                 return $block;
 
             case 'quote':
-                $paragraphs = self::list($block['paragraphs'] ?? null);
-
-                foreach (array_keys($paragraphs) as $paragraph) {
-                    $paragraphs[$paragraph] = $visit($index++, ['type' => 'quote'], self::runs($paragraphs[$paragraph]));
-                }
-
-                $block['paragraphs'] = $paragraphs;
-
-                return $block;
-
             case 'callout':
-                $variant = \is_string($block['variant'] ?? null) ? $block['variant'] : null;
-                $paragraphs = self::list($block['paragraphs'] ?? null);
-
-                foreach (array_keys($paragraphs) as $paragraph) {
-                    $paragraphs[$paragraph] = $visit($index++, ['type' => 'callout', 'variant' => $variant], self::runs($paragraphs[$paragraph]));
-                }
-
-                $block['paragraphs'] = $paragraphs;
-
-                return $block;
-
             case 'list':
-                $ordered = 'ordered' === ($block['style'] ?? null);
-                $items = self::list($block['items'] ?? null);
-
-                foreach (array_keys($items) as $item) {
-                    $items[$item] = $visit($index++, ['type' => 'list', 'ordered' => $ordered], self::runs($items[$item]));
-                }
-
-                $block['items'] = $items;
-
-                return $block;
+                return self::series($block, $type, $visit, $index);
 
             case 'table':
                 return self::table($block, $visit, $index);
@@ -129,6 +94,55 @@ final class ContentUnits
             default:
                 return $block;
         }
+    }
+
+    /**
+     * What a text unit is: the kind of its block, and what else tells two of
+     * the same kind apart.
+     *
+     * @param array<string, mixed> $block
+     *
+     * @return array<string, mixed>
+     */
+    private static function unit(array $block, string $type): array
+    {
+        $unit = ['type' => $type];
+
+        if ('heading' === $type) {
+            $unit['level'] = \is_int($block['level'] ?? null) ? $block['level'] : 2;
+        }
+
+        if ('callout' === $type) {
+            $unit['variant'] = \is_string($block['variant'] ?? null) ? $block['variant'] : null;
+        }
+
+        if ('list' === $type) {
+            $unit['ordered'] = 'ordered' === ($block['style'] ?? null);
+        }
+
+        return $unit;
+    }
+
+    /**
+     * A block whose runs come in a row of paragraphs or items, each of them
+     * a unit of its own.
+     *
+     * @param array<string, mixed> $block
+     *
+     * @return array<string, mixed>
+     */
+    private static function series(array $block, string $type, callable $visit, int &$index): array
+    {
+        $key = 'list' === $type ? 'items' : 'paragraphs';
+        $items = self::list($block[$key] ?? null);
+
+        foreach (array_keys($items) as $item) {
+            $items[$item] = $visit($index++, self::unit($block, $type), self::runs($items[$item]));
+        }
+
+        $block[$key] = $items;
+
+        return $block;
     }
 
     /**

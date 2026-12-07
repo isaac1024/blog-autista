@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms\Assistant\Infrastructure\Model;
 
 use Cms\Assistant\Application\AssistantUnavailable;
+use Cms\Assistant\Domain\ChatMessage;
 use Cms\Assistant\Domain\ChatRole;
 use Cms\Assistant\Domain\Reasoning;
 use Symfony\AI\Platform\Bridge\Ollama\Factory as OllamaFactory;
@@ -13,6 +14,9 @@ use Symfony\AI\Platform\Capability;
 use Symfony\AI\Platform\Message\Content\Image;
 use Symfony\AI\Platform\Message\Message;
 use Symfony\AI\Platform\Message\MessageBag;
+use Symfony\AI\Platform\Message\MessageInterface;
+use Symfony\AI\Platform\Platform;
+use Symfony\AI\Platform\Result\DeferredResult;
 use Symfony\AI\Platform\Result\ToolCallResult;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
@@ -50,7 +54,43 @@ final readonly class OllamaChatModel implements TextModel
             throw AssistantUnavailable::notConfigured();
         }
 
+        /*
+         * The image goes to the model that sees images, when there is one, on
+         * the last message: what the editor asks about it.
+         */
         $seesImage = null !== $imagePath && '' !== trim($this->visionModel);
+
+        try {
+            $result = $this->platform()->invoke(
+                new Ollama($seesImage ? $this->visionModel : $this->model, self::capabilities($seesImage)),
+                self::conversation($systemPrompt, $messages, $seesImage ? $imagePath : null),
+                [
+                    'temperature' => 0.4,
+                    'think' => $reasoning->isOn(),
+                    'tools' => [ProposeActions::tool()],
+                ],
+            );
+
+            return self::answer($result);
+        } catch (\Throwable $error) {
+            throw AssistantUnavailable::because($error);
+        }
+    }
+
+    private function platform(): Platform
+    {
+        return OllamaFactory::createPlatform(
+            $this->host,
+            $this->apiKey,
+            $this->httpClient->withOptions(['timeout' => self::TIMEOUT, 'max_duration' => self::MAX_DURATION]),
+        );
+    }
+
+    /**
+     * @return list<Capability>
+     */
+    private static function capabilities(bool $seesImage): array
+    {
         $capabilities = [
             Capability::INPUT_MESSAGES,
             Capability::OUTPUT_TEXT,
@@ -61,43 +101,53 @@ final readonly class OllamaChatModel implements TextModel
             $capabilities[] = Capability::INPUT_IMAGE;
         }
 
-        $model = new Ollama($seesImage ? $this->visionModel : $this->model, $capabilities);
+        return $capabilities;
+    }
+
+    /**
+     * @param list<ChatMessage> $messages
+     */
+    private static function conversation(string $systemPrompt, array $messages, ?string $imagePath): MessageBag
+    {
         $conversation = new MessageBag(Message::forSystem($systemPrompt));
         $last = \count($messages) - 1;
 
         foreach ($messages as $index => $message) {
-            $conversation->add(ChatRole::User === $message->role
-                ? ($seesImage && $index === $last
-                    ? Message::ofUser($message->content, Image::fromFile($imagePath))
-                    : Message::ofUser($message->content))
-                : Message::ofAssistant($message->content));
+            $conversation->add(self::message($message, $last === $index ? $imagePath : null));
         }
 
-        try {
-            $platform = OllamaFactory::createPlatform(
-                $this->host,
-                $this->apiKey,
-                $this->httpClient->withOptions(['timeout' => self::TIMEOUT, 'max_duration' => self::MAX_DURATION]),
-            );
+        return $conversation;
+    }
 
-            $result = $platform->invoke($model, $conversation, [
-                'temperature' => 0.4,
-                'think' => $reasoning->isOn(),
-                'tools' => [ProposeActions::tool()],
-            ]);
-            $content = $result->getResult();
+    private static function message(ChatMessage $message, ?string $imagePath): MessageInterface
+    {
+        if (ChatRole::User !== $message->role) {
+            return Message::ofAssistant($message->content);
+        }
 
-            if ($content instanceof ToolCallResult) {
-                foreach ($content->getContent() as $call) {
-                    if ('propose_actions' === $call->getName()) {
-                        return json_encode($call->getArguments(), \JSON_THROW_ON_ERROR);
-                    }
-                }
-            }
+        return null === $imagePath
+            ? Message::ofUser($message->content)
+            : Message::ofUser($message->content, Image::fromFile($imagePath));
+    }
 
+    /**
+     * The arguments of the tool the model was asked to call, as JSON; what it
+     * wrote in words when it called nothing.
+     */
+    private static function answer(DeferredResult $result): string
+    {
+        $content = $result->getResult();
+
+        if (!$content instanceof ToolCallResult) {
             return $result->asText();
-        } catch (\Throwable $error) {
-            throw AssistantUnavailable::because($error);
         }
+
+        foreach ($content->getContent() as $call) {
+            if ('propose_actions' === $call->getName()) {
+                return json_encode($call->getArguments(), \JSON_THROW_ON_ERROR);
+            }
+        }
+
+        return $result->asText();
     }
 }

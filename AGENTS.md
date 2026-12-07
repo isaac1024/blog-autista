@@ -99,7 +99,8 @@ may apply, and keeps the conversation in the browser alone. Its port is
 `Domain\ChatModel`; the transport is `Infrastructure\Model\OllamaChatModel`,
 `PromptedChatModel` builds the prompt around it with `PromptBuilder` and
 `ActionExtractor`, `Application\AssistantResponder` turns the answer into
-`AssistantResponse`, and the prompt itself is `prompts/cms-assistant.md`. The
+`AssistantResponse`, reading each action of it with `ActionReader`, and the
+prompt itself is `prompts/cms-assistant.md`. The
 words and the formatting of the prompt, `PromptLabels`, `ContentOutline` and
 `PromptFile`, belong to `Infrastructure\Prompt`; the domain keeps the kinds,
 the fields and the rules.
