@@ -8,7 +8,9 @@ use Cms\Assistant\Domain\ChatModel;
 use Cms\Assistant\Domain\Conversation;
 use Cms\Assistant\Domain\FieldRules;
 use Cms\Assistant\Domain\ModelAnswer;
+use Cms\Assistant\Domain\ModelChoice;
 use Cms\Assistant\Domain\Reasoning;
+use Cms\Assistant\Domain\ResourceKind;
 use Cms\Assistant\Domain\ResourceSnapshot;
 
 /**
@@ -37,15 +39,19 @@ final readonly class AssistantResponder
         $this->actions = new ActionReader();
     }
 
-    public function __invoke(ChatModel $model): AssistantResponse
+    public function __invoke(ChatModel $model, ModelChoice $choice): AssistantResponse
     {
-        return $this->reply($model->reply($this->conversation, $this->reasoning), $this->conversation->resource);
+        return $this->reply($model->reply($this->conversation, $choice, $this->reasoning), $this->conversation->resource, $choice);
     }
 
-    private function reply(ModelAnswer $output, ?ResourceSnapshot $resource): AssistantResponse
+    private function reply(ModelAnswer $output, ?ResourceSnapshot $resource, ModelChoice $choice): AssistantResponse
     {
         $warnings = [];
         [$fieldActions, $contentAction] = $this->readActions($output, $resource, $warnings);
+
+        if (null !== $resource && ResourceKind::Image === $resource->kind && !$choice->seesImages()) {
+            $warnings[] = AssistantWarning::NoVision;
+        }
 
         if (null !== $contentAction && \in_array(AssistantWarning::Content, $warnings, true)) {
             $warnings = array_values(array_filter($warnings, static fn (AssistantWarning $warning): bool => AssistantWarning::Content !== $warning));

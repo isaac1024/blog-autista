@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cms\Tests\Assistant\Infrastructure\Model;
 
+use Cms\Assistant\Domain\ModelChoice;
 use Cms\Assistant\Domain\Reasoning;
 use Cms\Assistant\Infrastructure\Model\ActionExtractor;
 use Cms\Assistant\Infrastructure\Model\PromptedChatModel;
@@ -26,17 +27,33 @@ final class PromptedChatModelTest extends TestCase
             new ActionExtractor(),
         );
 
-        $answer = $model->reply(ConversationMother::image());
+        $answer = $model->reply(ConversationMother::image(), self::choice());
 
         self::assertSame('He revisado la imagen.', $answer->text);
         self::assertCount(1, $answer->actions);
         self::assertSame('alt', $answer->actions[0]['field'] ?? null);
         self::assertSame('Un gato negro', $answer->actions[0]['value'] ?? null);
         self::assertSame('Blog: blog autista'."\n".'[0] Párrafo: «El gato»', $text->system);
+        self::assertSame('glm-5.4', $text->model);
         self::assertSame('/tmp/image.webp', $text->image);
         self::assertSame(Reasoning::Off, $text->reasoning);
         self::assertCount(1, $text->messages);
         self::assertSame('Revisa la imagen.', $text->messages[0]->content);
+    }
+
+    public function testItKeepsTheImageFromAModelThatCannotSeeIt(): void
+    {
+        $text = new RecordingTextModel();
+        $model = new PromptedChatModel(
+            $text,
+            new PromptBuilder(new RecordingSystemPrompt(), new FixedBlogContext(), new FixedResourceImage('/tmp/image.webp'), new ContentOutline()),
+            new ActionExtractor(),
+        );
+
+        $model->reply(ConversationMother::image(), new ModelChoice('gpt-oss:20b', ['completion', 'tools']));
+
+        self::assertSame('gpt-oss:20b', $text->model);
+        self::assertNull($text->image);
     }
 
     public function testItPassesWhetherTheEditorAskedForReasoning(): void
@@ -48,7 +65,7 @@ final class PromptedChatModelTest extends TestCase
             new ActionExtractor(),
         );
 
-        $model->reply(ConversationMother::general(), Reasoning::On);
+        $model->reply(ConversationMother::general(), self::choice(), Reasoning::On);
 
         self::assertSame(Reasoning::On, $text->reasoning);
     }
@@ -75,7 +92,7 @@ final class PromptedChatModelTest extends TestCase
             new ActionExtractor(),
         );
 
-        $answer = $model->reply(ConversationMother::image());
+        $answer = $model->reply(ConversationMother::image(), self::choice());
 
         self::assertSame('Te dejo dos opciones: «Una nutria nadando» y «Una nutria en el río».', $answer->text);
         self::assertCount(1, $answer->actions);
@@ -95,7 +112,7 @@ final class PromptedChatModelTest extends TestCase
             new ActionExtractor(),
         );
 
-        $answer = $model->reply(ConversationMother::image());
+        $answer = $model->reply(ConversationMother::image(), self::choice());
 
         self::assertSame('No incluyo ninguna acción porque falta el contexto de la imagen.', $answer->text);
         self::assertSame([], $answer->actions);
@@ -110,10 +127,15 @@ final class PromptedChatModelTest extends TestCase
             new ActionExtractor(),
         );
 
-        $answer = $model->reply(ConversationMother::general());
+        $answer = $model->reply(ConversationMother::general(), self::choice());
 
         self::assertSame('He revisado la imagen.', $answer->text);
         self::assertSame('Blog: blog autista', $text->system);
         self::assertNull($text->image);
+    }
+
+    private static function choice(): ModelChoice
+    {
+        return new ModelChoice('glm-5.4', ['completion', 'tools', 'vision']);
     }
 }

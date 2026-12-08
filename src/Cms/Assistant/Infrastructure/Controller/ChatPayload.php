@@ -6,9 +6,9 @@ namespace Cms\Assistant\Infrastructure\Controller;
 
 /**
  * What the panel sends, as it comes: the conversation, the resource it is
- * about, whether the editor asked the model to reason and the token of the
- * form. The factory refuses what is not a conversation about a resource the
- * editor can store.
+ * about, the model the editor chose from the list, whether the editor asked
+ * it to reason and the token of the form. The factory refuses what is not a
+ * conversation about a resource the editor can store.
  *
  * A flag here is the value of the reasoning checkbox as it arrives, not a
  * sign of a method doing two jobs.
@@ -27,5 +27,6 @@ final readonly class ChatPayload
         public ?array $resource = null,
         public bool $thinking = false,
         public ?array $selection = null,
+        public ?string $model = null,
     ) {}
 }

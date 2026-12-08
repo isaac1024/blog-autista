@@ -94,6 +94,10 @@ cms:
         error: 'No se ha podido obtener la respuesta. Inténtalo de nuevo.'
         unavailable: 'El asistente no está disponible ahora mismo.'
         rate_limited: 'Has hecho muchas peticiones seguidas. Espera un poco y vuelve a intentarlo.'
+        model: 'Modelo'
+        model_tools: 'Herramientas'
+        model_vision: 'Ve imágenes'
+        model_changed: 'El modelo guardado ya no está disponible; se ha pasado a {model}.'
         invalid: 'La petición no se ha podido leer.'
         session: 'La sesión ha caducado. Recarga la página y vuelve a entrar.'
         applied_field: 'Campo actualizado. Guárdalo cuando quieras.'
@@ -123,6 +127,7 @@ cms:
             content_partial: 'Alguna corrección propuesta no se ha podido aplicar; la que se ofrece sí se ha preparado.'
             reason: 'El modelo no ha explicado por qué conviene algún cambio, así que se ha descartado.'
             selection: 'El modelo ha propuesto cambios fuera de los párrafos seleccionados; se han descartado.'
+            no_vision: 'El modelo no ve imágenes: la respuesta no ha mirado la imagen.'
         field:
             title: 'Título'
             slug: 'Slug'

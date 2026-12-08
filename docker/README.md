@@ -278,8 +278,6 @@ The first time:
    CMS_GATE_USER=<the user of the HTTP password>
    CMS_GATE_PASSWORD_HASH=
    OLLAMA_HOST=https://ollama.com
-   OLLAMA_MODEL=<the model>
-   OLLAMA_VISION_MODEL=<the model that reads images>
    OLLAMA_API_KEY=<the key of the account>
    DATABASE_URL="mysql://<user>_w:<password>@<database server>:3306/<database>?serverVersion=11.8.6-MariaDB&charset=utf8mb4"
    REDIS_URL=redis:///run/redis_<login>/redis.sock
@@ -375,11 +373,12 @@ next: wait for the cron to consume them, a minute at most.
   `MESSENGER_TRANSPORT_DSN`, `MESSENGER_FAILURE_TRANSPORT_DSN` and
   `REDIS_URL` with the real values, in `.env.local` on the account. Clear the
   cache after changing the hosts, since routes are compiled with them.
-- `OLLAMA_API_KEY` in `.env.local` on the account, with `OLLAMA_HOST`,
-  `OLLAMA_MODEL` and `OLLAMA_VISION_MODEL` when they differ from `.env`: the
-  editorial assistant asks Ollama Cloud with them. Without the key it answers
-  503 and the rest of the CMS works as usual; `bin/console cms:assistant:check`
-  tells whether the key, the endpoint and the model answer.
+- `OLLAMA_API_KEY` in `.env.local` on the account, with `OLLAMA_HOST` when it
+  differs from `.env`: the editorial assistant asks Ollama Cloud with them and
+  lists the models of the account in its panel; the editor chooses one. Without
+  the key it answers 503 and the rest of the CMS works as usual;
+  `bin/console cms:assistant:check` tells whether the key, the endpoint and the
+  first model of the list answer.
 - `bin/deploy` refuses to deploy while the queue of `async` holds messages:
   they are kept with PHP's `serialize()`, so one queued by a release whose
   message had other fields can't be read by the next. Inspect what lands in

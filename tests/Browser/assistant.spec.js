@@ -82,6 +82,33 @@ test('a message sends the form as it is and shows the answer', async ({ page }) 
     expect(body.thinking).toBe(false);
 });
 
+test('the model chosen in the panel travels with the message and stays in the browser', async ({ page }) => {
+    await page.route('**/assistant/models', (route) => route.fulfill({ json: [
+        { name: 'glm-5.4', capabilities: ['tools', 'vision'] },
+        { name: 'gpt-oss:20b', capabilities: ['tools'] },
+    ] }));
+    /** @type {string|null} */
+    let model = null;
+    await page.route('**/assistant/chat', async (route) => {
+        model = route.request().postDataJSON().model;
+        await route.fulfill({ json: { reply: 'He revisado el texto.', actions: [], warnings: [] } });
+    });
+    await loadController(page, 'assistant', assistant({ resource: 'post:1', form: 'post-form', children: postForm() }), { styled: true, mocked: ['/api/', '/assistant/'] });
+
+    const select = page.locator('[data-assistant-target="model"]');
+    await expect(select).toHaveValue('glm-5.4');
+    await expect(select.locator('option')).toHaveText(['glm-5.4 🛠 👁', 'gpt-oss:20b 🛠']);
+
+    await select.selectOption('gpt-oss:20b');
+    expect(await page.evaluate(() => window.localStorage.getItem('assistant:model'))).toBe('"gpt-oss:20b"');
+
+    await page.locator('[data-assistant-target="input"]').fill('Revisa el texto.');
+    await page.keyboard.press('Enter');
+
+    await expect(page.locator('[data-assistant-target="messages"]')).toContainText('He revisado el texto.');
+    expect(model).toBe('gpt-oss:20b');
+});
+
 test('a selection of paragraphs is kept while the editor asks the assistant', async ({ page }) => {
     const document = {
         type: 'doc',

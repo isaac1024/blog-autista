@@ -22,8 +22,9 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
- * Talks to Ollama Cloud through the Symfony AI platform, with the model and
- * the key of the server. The bridge appends /api/chat to the endpoint.
+ * Talks to Ollama Cloud through the Symfony AI platform, with the model the
+ * editor chose and the key of the server. The bridge appends /api/chat to the
+ * endpoint.
  */
 final readonly class OllamaChatModel implements TextModel
 {
@@ -41,29 +42,24 @@ final readonly class OllamaChatModel implements TextModel
         private string $host,
         #[Autowire('%env(OLLAMA_API_KEY)%')]
         private string $apiKey,
-        #[Autowire('%env(OLLAMA_MODEL)%')]
-        private string $model,
-        #[Autowire('%env(OLLAMA_VISION_MODEL)%')]
-        private string $visionModel,
     ) {}
 
+    /**
+     * @param null|string $imagePath the file of the image being edited, when the model sees images
+     */
     #[\Override]
-    public function reply(string $systemPrompt, array $messages, ?string $imagePath = null, Reasoning $reasoning = Reasoning::Off): string
+    public function reply(string $systemPrompt, array $messages, string $model, ?string $imagePath = null, Reasoning $reasoning = Reasoning::Off): string
     {
-        if ('' === trim($this->host) || '' === trim($this->apiKey) || '' === trim($this->model)) {
+        if ('' === trim($this->host) || '' === trim($this->apiKey) || '' === trim($model)) {
             throw AssistantUnavailable::notConfigured();
         }
 
-        /*
-         * The image goes to the model that sees images, when there is one, on
-         * the last message: what the editor asks about it.
-         */
-        $seesImage = null !== $imagePath && '' !== trim($this->visionModel);
+        $seesImage = null !== $imagePath;
 
         try {
             $result = $this->platform()->invoke(
-                new Ollama($seesImage ? $this->visionModel : $this->model, self::capabilities($seesImage)),
-                self::conversation($systemPrompt, $messages, $seesImage ? $imagePath : null),
+                new Ollama($model, self::capabilities($seesImage)),
+                self::conversation($systemPrompt, $messages, $imagePath),
                 [
                     'temperature' => 0.4,
                     'think' => $reasoning->isOn(),

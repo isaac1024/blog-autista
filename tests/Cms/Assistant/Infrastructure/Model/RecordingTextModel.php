@@ -20,16 +20,19 @@ final class RecordingTextModel implements TextModel
 
     public ?string $image = null;
 
+    public string $model = '';
+
     public Reasoning $reasoning = Reasoning::Off;
 
     /** @var list<string> */
     public array $replies = [];
 
     #[\Override]
-    public function reply(string $systemPrompt, array $messages, ?string $imagePath = null, Reasoning $reasoning = Reasoning::Off): string
+    public function reply(string $systemPrompt, array $messages, string $model, ?string $imagePath = null, Reasoning $reasoning = Reasoning::Off): string
     {
         $this->system = $systemPrompt;
         $this->messages = $messages;
+        $this->model = $model;
         $this->image = $imagePath;
         $this->reasoning = $reasoning;
 

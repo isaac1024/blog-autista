@@ -4,17 +4,23 @@ declare(strict_types=1);
 
 namespace Cms\Tests\Assistant\Infrastructure\Controller;
 
+use Cms\Assistant\Application\AssistantUnavailable;
 use Cms\Assistant\Domain\ChatMessage;
 use Cms\Assistant\Domain\ChatModel;
 use Cms\Assistant\Domain\ChatRole;
 use Cms\Assistant\Domain\Reasoning;
 use Cms\Assistant\Infrastructure\Model\ActionExtractor;
+use Cms\Assistant\Infrastructure\Model\AvailableModels;
 use Cms\Tests\Assistant\Domain\RecordingChatModel;
+use Cms\Tests\Assistant\Infrastructure\Model\OllamaCatalog;
 use Cms\Tests\Shared\Infrastructure\CmsWebTestCase;
 use Shared\Domain\RichText\RichText;
 use Shared\Infrastructure\RichText\TiptapRichText;
 use Shared\Tests\Domain\RichText\RichTextMother;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
 
 final class AssistantChatControllerTest extends CmsWebTestCase
 {
@@ -42,6 +48,7 @@ final class AssistantChatControllerTest extends CmsWebTestCase
         $client = self::createAuthenticatedClient();
         $model = self::model('Hola desde el modelo.');
         self::getContainer()->set(ChatModel::class, $model);
+        self::getContainer()->set(AvailableModels::class, self::catalog());
 
         $this->chat($client, $this->payload($this->csrfToken($client, 'cms_assistant_chat'), 'Hola.'));
 
@@ -60,6 +67,7 @@ final class AssistantChatControllerTest extends CmsWebTestCase
         $client = self::createAuthenticatedClient();
         $model = self::model('Hola desde el modelo.');
         self::getContainer()->set(ChatModel::class, $model);
+        self::getContainer()->set(AvailableModels::class, self::catalog());
 
         $this->chat($client, $this->payload($this->csrfToken($client, 'cms_assistant_chat'), 'Hola.', null, true));
 
@@ -86,6 +94,7 @@ final class AssistantChatControllerTest extends CmsWebTestCase
         ], \JSON_THROW_ON_ERROR);
         $client = self::createAuthenticatedClient();
         self::getContainer()->set(ChatModel::class, self::model($reply));
+        self::getContainer()->set(AvailableModels::class, self::catalog());
         $content = $this->tiptap(RichText::fromArray(RichTextMother::stored(RichTextMother::paragraph('La palabara rara'))));
 
         $this->chat($client, $this->payload($this->csrfToken($client, 'cms_assistant_chat'), 'Corrige el texto.', $content));
@@ -118,6 +127,7 @@ final class AssistantChatControllerTest extends CmsWebTestCase
         $client = self::createAuthenticatedClient();
         $model = self::model('Hola.');
         self::getContainer()->set(ChatModel::class, $model);
+        self::getContainer()->set(AvailableModels::class, self::catalog());
         $payload = $this->payload($this->csrfToken($client, 'cms_assistant_chat'), 'Revisa solo esto.', $this->tiptap(RichText::fromArray(RichTextMother::stored(RichTextMother::paragraph('Hola')))));
         $payload['selection'] = ['field' => 'content', 'texts' => [0]];
 
@@ -169,6 +179,7 @@ final class AssistantChatControllerTest extends CmsWebTestCase
         $client = self::createAuthenticatedClient();
         $model = self::model($reply);
         self::getContainer()->set(ChatModel::class, $model);
+        self::getContainer()->set(AvailableModels::class, self::catalog());
         $caption = $this->tiptap(RichText::fromArray(RichTextMother::stored(RichTextMother::paragraph('El gato'))));
 
         $this->chat($client, $this->imagePayload($this->csrfToken($client, 'cms_assistant_chat'), 'Revisa la imagen.', $caption));
@@ -239,6 +250,7 @@ final class AssistantChatControllerTest extends CmsWebTestCase
         ], \JSON_THROW_ON_ERROR);
         $client = self::createAuthenticatedClient();
         self::getContainer()->set(ChatModel::class, self::model($reply));
+        self::getContainer()->set(AvailableModels::class, self::catalog());
         $content = $this->tiptap(RichText::fromArray(RichTextMother::stored(RichTextMother::paragraph('Hola'))));
 
         $this->chat($client, $this->payload($this->csrfToken($client, 'cms_assistant_chat'), 'Cambia el título.', $content));
@@ -259,6 +271,92 @@ final class AssistantChatControllerTest extends CmsWebTestCase
         self::assertSame(['error' => 'unavailable'], json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR));
     }
 
+    public function testItTellsWhichModelsThePanelMayChooseFrom(): void
+    {
+        $client = self::createAuthenticatedClient();
+        self::getContainer()->set(AvailableModels::class, self::catalog());
+
+        $client->request('GET', self::HOST.'/assistant/models');
+
+        self::assertResponseIsSuccessful();
+        self::assertSame([
+            ['name' => OllamaCatalog::SEES_IMAGES, 'capabilities' => ['completion', 'thinking', 'tools', 'vision']],
+            ['name' => OllamaCatalog::BLIND, 'capabilities' => ['completion', 'tools', 'thinking']],
+        ], json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR));
+    }
+
+    public function testItSendsTheModelTheEditorChose(): void
+    {
+        $client = self::createAuthenticatedClient();
+        $model = self::model('Hola desde el modelo ciego.');
+        self::getContainer()->set(ChatModel::class, $model);
+        self::getContainer()->set(AvailableModels::class, self::catalog());
+        $payload = $this->imagePayload($this->csrfToken($client, 'cms_assistant_chat'), 'Revisa la imagen.', $this->tiptap(RichText::fromArray(RichTextMother::stored(RichTextMother::paragraph('El gato')))));
+        $payload['model'] = OllamaCatalog::BLIND;
+
+        $this->chat($client, $payload);
+
+        self::assertResponseIsSuccessful();
+        $answer = $this->answer($client);
+        self::assertSame(OllamaCatalog::BLIND, $answer['model']);
+        self::assertSame('Hola desde el modelo ciego.', $answer['reply']);
+        self::assertSame(['no_vision'], $answer['warnings']);
+        self::assertSame(OllamaCatalog::BLIND, $model->choice?->name);
+    }
+
+    public function testItRefusesAModelTheProviderDoesNotHave(): void
+    {
+        $client = self::createAuthenticatedClient();
+        $model = self::createMock(ChatModel::class);
+        $model->expects(self::never())->method('reply');
+        self::getContainer()->set(ChatModel::class, $model);
+        self::getContainer()->set(AvailableModels::class, self::catalog());
+        $payload = $this->payload($this->csrfToken($client, 'cms_assistant_chat'), 'Hola.');
+        $payload['model'] = 'gpt-oss:120b';
+
+        $this->chat($client, $payload);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame(['error' => 'unknown_model'], json_decode((string) $client->getResponse()->getContent(), true, flags: \JSON_THROW_ON_ERROR));
+    }
+
+    public function testItSaysTheAssistantIsUnavailableWhenNoModelAnswersFromOllama(): void
+    {
+        $client = self::createAuthenticatedClient();
+        self::getContainer()->set(ChatModel::class, self::model('Hola.'));
+        self::getContainer()->set(AvailableModels::class, self::unanswered());
+
+        $this->chat($client, $this->payload($this->csrfToken($client, 'cms_assistant_chat'), 'Hola.'));
+
+        self::assertResponseStatusCodeSame(503);
+        self::assertSame(['error' => 'unavailable'], $this->answer($client));
+    }
+
+    public function testItSaysTheAssistantIsUnavailableWhenTheModelCannotBeReached(): void
+    {
+        $model = self::createStub(ChatModel::class);
+        $model->method('reply')->willThrowException(AssistantUnavailable::notConfigured());
+        $client = self::createAuthenticatedClient();
+        self::getContainer()->set(ChatModel::class, $model);
+        self::getContainer()->set(AvailableModels::class, self::catalog());
+
+        $this->chat($client, $this->payload($this->csrfToken($client, 'cms_assistant_chat'), 'Hola.'));
+
+        self::assertResponseStatusCodeSame(503);
+        self::assertSame(['error' => 'unavailable'], $this->answer($client));
+    }
+
+    public function testItTellsThePanelWhenNoModelAnswersFromOllama(): void
+    {
+        $client = self::createAuthenticatedClient();
+        self::getContainer()->set(AvailableModels::class, self::unanswered());
+
+        $client->request('GET', self::HOST.'/assistant/models');
+
+        self::assertResponseStatusCodeSame(503);
+        self::assertSame(['error' => 'unavailable'], $this->answer($client));
+    }
+
     public function testItRefusesAnEmptyConversation(): void
     {
         $client = self::createAuthenticatedClient();
@@ -273,8 +371,9 @@ final class AssistantChatControllerTest extends CmsWebTestCase
         $client = self::createAuthenticatedClient();
         $client->disableReboot();
         self::getContainer()->set(ChatModel::class, self::model('Hola.'));
+        self::getContainer()->set(AvailableModels::class, self::catalog());
         $token = $this->csrfToken($client, 'cms_assistant_chat');
-        $payload = ['_token' => $token, 'messages' => [['role' => 'user', 'content' => 'Hola.']]];
+        $payload = ['_token' => $token, 'messages' => [['role' => 'user', 'content' => 'Hola.']], 'model' => OllamaCatalog::SEES_IMAGES];
 
         for ($message = 1; $message <= 30; ++$message) {
             $this->chat($client, $payload);
@@ -289,6 +388,16 @@ final class AssistantChatControllerTest extends CmsWebTestCase
     private static function model(string $reply): RecordingChatModel
     {
         return new RecordingChatModel(new ActionExtractor()->extract($reply));
+    }
+
+    private static function unanswered(): AvailableModels
+    {
+        return new AvailableModels(new MockHttpClient(new MockResponse('', ['http_code' => 503])), 'https://ollama.com', 'key', new ArrayAdapter());
+    }
+
+    private static function catalog(): AvailableModels
+    {
+        return new AvailableModels(OllamaCatalog::client(), 'https://ollama.com', 'key', new ArrayAdapter());
     }
 
     /**
@@ -339,6 +448,7 @@ final class AssistantChatControllerTest extends CmsWebTestCase
             'messages' => [['role' => 'user', 'content' => $message]],
             'resource' => $resource,
             'thinking' => $thinking,
+            'model' => OllamaCatalog::SEES_IMAGES,
         ];
     }
 
@@ -357,6 +467,7 @@ final class AssistantChatControllerTest extends CmsWebTestCase
                 'tags' => [],
                 'contents' => ['caption' => $caption],
             ],
+            'model' => OllamaCatalog::SEES_IMAGES,
         ];
     }
 

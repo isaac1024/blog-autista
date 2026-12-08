@@ -5,7 +5,7 @@
     of the resource it is about, if there is one.
 #}
 <div id="assistant-backdrop" data-assistant-target="backdrop" data-action="click->assistant#closePanel" aria-hidden="true" class="fixed inset-0 z-40 hidden bg-black/40 xl:hidden"></div>
-<aside id="assistant-panel" data-assistant-target="panel" data-assistant-endpoint="{{ endpoint }}" data-assistant-csrf="{{ csrfToken }}" data-assistant-resource="{{ resource ?? '' }}" data-assistant-form="{{ formId ?? '' }}" data-assistant-labels="{{ this.labels|json_encode|e('html_attr') }}" class="fixed inset-y-0 right-0 z-50 hidden w-[min(100%,24rem)] flex-none flex-col overflow-hidden border-l border-divider bg-surface shadow-card xl:sticky xl:top-0 xl:z-auto xl:h-dvh" aria-labelledby="assistant-title">
+<aside id="assistant-panel" data-assistant-target="panel" data-assistant-endpoint="{{ endpoint }}" data-assistant-csrf="{{ csrfToken }}" data-assistant-resource="{{ resource ?? '' }}" data-assistant-form="{{ formId ?? '' }}" data-assistant-models="{{ modelsEndpoint }}" data-assistant-labels="{{ this.labels|json_encode|e('html_attr') }}" class="fixed inset-y-0 right-0 z-50 hidden w-[min(100%,24rem)] flex-none flex-col overflow-hidden border-l border-divider bg-surface shadow-card xl:sticky xl:top-0 xl:z-auto xl:h-dvh" aria-labelledby="assistant-title">
     <div class="absolute inset-y-0 left-0 z-10 hidden w-2 cursor-col-resize items-center justify-center bg-divider hover:bg-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent xl:flex" role="separator" aria-orientation="vertical" aria-label="{{ 'cms.assistant.resize'|trans }}" aria-valuemin="18" aria-valuemax="40" aria-valuenow="24" tabindex="0" data-assistant-target="resizer" data-action="pointerdown->assistant#startResize keydown->assistant#resizeKey"></div>
     <div class="flex items-start gap-3 border-b border-divider p-4">
         <div class="min-w-0 flex-1">
@@ -44,12 +44,13 @@
         </div>
         <label class="sr-only" for="assistant-input">{{ 'cms.assistant.placeholder'|trans }}</label>
         <textarea class="min-h-24 w-full resize-y rounded-control border border-border bg-bg px-3 py-2 text-[1rem] text-text focus-visible:border-accent" id="assistant-input" data-assistant-target="input" data-action="keydown->assistant#sendOnEnter" rows="2" maxlength="4000" placeholder="{{ 'cms.assistant.placeholder'|trans }}"></textarea>
-        <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+            <select class="min-h-11 min-w-0 max-w-full flex-1 cursor-pointer rounded-control border border-border bg-bg px-2 text-[0.9375rem] text-text focus-visible:border-accent disabled:cursor-not-allowed" data-assistant-target="model" data-action="change->assistant#changeModel" aria-label="{{ 'cms.assistant.model'|trans }}: {{ this.modelLegend }}" title="{{ this.modelLegend }}"></select>
             <label class="flex min-h-11 cursor-pointer items-center gap-2 text-[0.9375rem] text-text" for="assistant-reasoning">
                 <input class="h-4 w-4 cursor-pointer accent-accent" type="checkbox" id="assistant-reasoning" data-assistant-target="thinking">
                 {{ 'cms.assistant.reasoning'|trans }}
             </label>
-            <div class="flex gap-2">
+            <div class="ml-auto flex gap-2">
                 <button class="min-h-11 cursor-pointer rounded-control border border-border bg-bg px-3 text-[0.9375rem] font-bold text-text hover:border-accent hover:text-accent" type="button" data-assistant-target="stop" data-action="assistant#stop" hidden>{{ 'cms.assistant.stop'|trans }}</button>
                 <button class="min-h-11 cursor-pointer rounded-control border border-accent bg-accent px-4 text-[0.9375rem] font-bold text-on-accent hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60" type="submit" data-assistant-target="send">{{ 'cms.assistant.send'|trans }}</button>
             </div>

@@ -9,6 +9,8 @@ use Cms\Assistant\Application\AssistantResponse;
 use Cms\Assistant\Application\AssistantUnavailable;
 use Cms\Assistant\Application\AssistantWarning;
 use Cms\Assistant\Domain\ChatModel;
+use Cms\Assistant\Domain\ModelChoice;
+use Cms\Assistant\Infrastructure\Model\AvailableModels;
 use Psr\Log\LoggerInterface;
 use Shared\Infrastructure\RichText\TiptapRichText;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -21,12 +23,14 @@ use Symfony\Component\Security\Http\Attribute\IsCsrfTokenValid;
 
 /**
  * Answers a message of the assistant panel with the words of the model and
- * the changes the editor may apply, without saving anything.
+ * the changes the editor may apply, without saving anything, and tells which
+ * models the panel may choose from and what each can do.
  */
 final class AssistantChatController extends AbstractController
 {
     public function __construct(
         private readonly ChatModel $model,
+        private readonly AvailableModels $models,
         private readonly ChatInputFactory $inputs,
         private readonly TiptapRichText $tiptapRichText,
         private readonly AssistantRateLimit $rateLimit,
@@ -46,19 +50,53 @@ final class AssistantChatController extends AbstractController
             return new JsonResponse(['error' => 'rate_limited'], Response::HTTP_TOO_MANY_REQUESTS);
         }
 
+        $input = $this->inputs->create($payload);
+
+        if ([] === $this->models->all()) {
+            return $this->unavailable();
+        }
+
+        $choice = $this->models->find($payload->model ?? '');
+
+        if (null === $choice) {
+            return new JsonResponse(['error' => 'unknown_model'], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
         try {
-            $input = $this->inputs->create($payload);
-            $reply = new AssistantResponder($input->messages, $input->resource, $input->reasoning)($this->model);
+            $reply = (new AssistantResponder($input->messages, $input->resource, $input->reasoning))($this->model, $choice);
         } catch (AssistantUnavailable $error) {
             $this->logger->warning('The assistant could not answer.', ['exception' => $error]);
 
+            return $this->unavailable();
+        }
+
+        return $this->response($reply, $choice);
+    }
+
+    #[Route('/assistant/models', name: 'cms_assistant_models', methods: ['GET'])]
+    public function models(): JsonResponse
+    {
+        $choices = $this->models->all();
+
+        if ([] === $choices) {
             return new JsonResponse(['error' => 'unavailable'], Response::HTTP_SERVICE_UNAVAILABLE);
         }
 
-        return $this->response($reply);
+        $response = new JsonResponse(array_map(static fn (ModelChoice $choice): array => [
+            'name' => $choice->name,
+            'capabilities' => $choice->capabilities,
+        ], $choices));
+        $response->headers->set('Cache-Control', 'no-store');
+
+        return $response;
     }
 
-    private function response(AssistantResponse $reply): JsonResponse
+    private function unavailable(): JsonResponse
+    {
+        return new JsonResponse(['error' => 'unavailable'], Response::HTTP_SERVICE_UNAVAILABLE);
+    }
+
+    private function response(AssistantResponse $reply, ModelChoice $choice): JsonResponse
     {
         $actions = [];
 
@@ -97,6 +135,7 @@ final class AssistantChatController extends AbstractController
         }
 
         $response = new JsonResponse([
+            'model' => $choice->name,
             'reply' => $reply->text,
             'actions' => $actions,
             'warnings' => array_map(static fn (AssistantWarning $warning): string => $warning->value, $reply->warnings),

@@ -19,4 +19,5 @@ enum AssistantWarning: string
     case ContentPartial = 'content_partial';
     case Reason = 'reason';
     case Selection = 'selection';
+    case NoVision = 'no_vision';
 }

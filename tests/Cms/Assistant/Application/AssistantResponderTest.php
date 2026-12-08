@@ -9,6 +9,7 @@ use Cms\Assistant\Application\AssistantResponse;
 use Cms\Assistant\Application\AssistantWarning;
 use Cms\Assistant\Domain\ChatModel;
 use Cms\Assistant\Domain\ModelAnswer;
+use Cms\Assistant\Domain\ModelChoice;
 use Cms\Assistant\Domain\Reasoning;
 use Cms\Tests\Assistant\Domain\ModelAnswerMother;
 use Cms\Tests\Assistant\Domain\RecordingChatModel;
@@ -48,6 +49,17 @@ final class AssistantResponderTest extends TestCase
         self::ask($model, self::post(), Reasoning::On);
 
         self::assertSame(Reasoning::On, $model->reasoning);
+    }
+
+    public function testItTellsTheModelItWasAskedAndWarnsWhenTheModelCannotSeeTheImage(): void
+    {
+        $model = self::model('He revisado lo que me describiste.');
+        $image = self::image();
+
+        $reply = (new AssistantResponder($image['messages'], $image['resource']))($model, new ModelChoice('gpt-oss:20b', ['completion', 'tools']));
+
+        self::assertSame('gpt-oss:20b', $model->choice?->name);
+        self::assertSame([AssistantWarning::NoVision], $reply->warnings);
     }
 
     public function testItOffersTheFieldActionsTheModelPrepares(): void
@@ -505,7 +517,7 @@ final class AssistantResponderTest extends TestCase
      */
     private static function ask(ChatModel $model, array $input, Reasoning $reasoning = Reasoning::Off): AssistantResponse
     {
-        return new AssistantResponder($input['messages'], $input['resource'], $reasoning)($model);
+        return (new AssistantResponder($input['messages'], $input['resource'], $reasoning))($model, new ModelChoice('glm-5.4', ['completion', 'tools', 'vision']));
     }
 
     /**

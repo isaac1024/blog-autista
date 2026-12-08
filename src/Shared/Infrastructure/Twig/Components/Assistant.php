@@ -18,6 +18,19 @@ use Symfony\UX\TwigComponent\Attribute\AsTwigComponent;
 #[AsTwigComponent]
 final class Assistant
 {
+    /** @var array<string, string> what each capability of a model is named, for whom cannot tell its icon */
+    private const array TRAITS = [
+        'tools' => 'cms.assistant.model_tools',
+        'vision' => 'cms.assistant.model_vision',
+        'thinking' => 'cms.assistant.reasoning',
+    ];
+
+    /** @var array<string, string> what each capability of a model is shown as in the list of models */
+    private const array ICONS = [
+        'tools' => '🛠',
+        'vision' => '👁',
+        'thinking' => '💭',
+    ];
     public string $endpoint = '';
 
     public string $csrfToken = '';
@@ -42,6 +55,9 @@ final class Assistant
      * @var list<array{label: string, prompt: string}>
      */
     public array $suggestionKeys = [];
+
+    /** The endpoint that tells which models the provider offers. */
+    public string $modelsEndpoint = '';
 
     public function __construct(private readonly TranslatorInterface $translator) {}
 
@@ -99,6 +115,9 @@ final class Assistant
             'error' => $this->translator->trans('cms.assistant.error'),
             'unavailable' => $this->translator->trans('cms.assistant.unavailable'),
             'rateLimited' => $this->translator->trans('cms.assistant.rate_limited'),
+            'modelChanged' => $this->translator->trans('cms.assistant.model_changed'),
+            'modelTraits' => array_map($this->translator->trans(...), self::TRAITS),
+            'modelIcons' => self::ICONS,
             'invalid' => $this->translator->trans('cms.assistant.invalid'),
             'session' => $this->translator->trans('cms.assistant.session'),
             'appliedField' => $this->translator->trans('cms.assistant.applied_field'),
@@ -128,6 +147,7 @@ final class Assistant
                 'content_partial' => $this->translator->trans('cms.assistant.warnings.content_partial'),
                 'reason' => $this->translator->trans('cms.assistant.warnings.reason'),
                 'selection' => $this->translator->trans('cms.assistant.warnings.selection'),
+                'no_vision' => $this->translator->trans('cms.assistant.warnings.no_vision'),
             ],
             'title' => $this->translator->trans('cms.assistant.field.title'),
             'slug' => $this->translator->trans('cms.assistant.field.slug'),
@@ -140,6 +160,20 @@ final class Assistant
             'bio' => $this->translator->trans('cms.assistant.field.bio'),
             'resize' => $this->translator->trans('cms.assistant.resize'),
         ];
+    }
+
+    /**
+     * What the icons of the models mean, for whom cannot tell an icon.
+     */
+    public function modelLegend(): string
+    {
+        $legend = [];
+
+        foreach (self::TRAITS as $capability => $words) {
+            $legend[] = self::ICONS[$capability].' '.$this->translator->trans($words);
+        }
+
+        return implode(' · ', $legend);
     }
 
     public function contextLabel(): string

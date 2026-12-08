@@ -104,8 +104,11 @@ prompt itself is `prompts/cms-assistant.md`. The
 words and the formatting of the prompt, `PromptLabels`, `ContentOutline` and
 `PromptFile`, belong to `Infrastructure\Prompt`; the domain keeps the kinds,
 the fields and the rules.
-`OLLAMA_HOST`, `OLLAMA_MODEL` and `OLLAMA_VISION_MODEL` live in `.env`;
-`OLLAMA_API_KEY` in `.env.local`.
+`OLLAMA_HOST` lives in `.env` and `OLLAMA_API_KEY` in `.env.local`. There is
+no model in the environment: `Infrastructure\Model\AvailableModels` reads the
+models of the account and what each can do once an hour and keeps them in the
+`cms.assistant_models.cache` pool, the panel offers them in a select and keeps
+the choice in the browser's storage, falling back to the first of the list.
 
 Three specifics worth spelling out, because they are easy to get wrong:
 

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import Assistant from '../../../assets/controllers/assistant_controller.js';
 import { FORMS, assistant } from '../../Markup/assistant.js';
+import { MODEL_KEY } from '../../../assets/assistant/models.js';
+import { load, save } from '../../../assets/assistant/storage.js';
 import { assertFocused, later, mount, serve, settle } from '../support/dom.js';
 
 const json = (body) => ({
@@ -22,12 +24,27 @@ const failure = (status) => ({
  * Opens the panel with the form of a post, and answers its requests with the
  * given answer. The body of each request is kept to be read.
  */
-const open = async ({ reply = 'Hola.', actions = [], warnings = [], resource = 'post:1', form = 'post-form', before = () => {} } = {}) => {
+const refused = {
+    ok: false,
+    status: 422,
+    headers: { get: () => 'application/json' },
+    json: async () => ({ error: 'unknown_model' }),
+};
+
+/**
+ * `models` is the list the endpoint of models answers, or a function that
+ * answers it each time it is asked; `refuse` makes the chat refuse the model.
+ */
+const open = async ({ reply = 'Hola.', actions = [], warnings = [], models = ['glm-5.4', 'gpt-oss:20b'], refuse = false, resource = 'post:1', form = 'post-form', before = () => {} } = {}) => {
     const bodies = [];
-    const requests = serve((url, options) => {
+    const served = serve((url, options) => {
+        if (url === '/assistant/models') {
+            return json((typeof models === 'function' ? models() : models).map((name) => ({ name, capabilities: name === 'glm-5.4' ? ['tools', 'vision'] : ['tools'] })));
+        }
+
         bodies.push(JSON.parse(String(options.body)));
 
-        return json({ reply, actions, warnings });
+        return refuse ? refused : json({ reply, actions, warnings });
     });
     const build = FORMS[form];
     const page = await mount(assistant({ resource, form, children: build === undefined ? '' : build() }), { assistant: Assistant }, {
@@ -36,9 +53,12 @@ const open = async ({ reply = 'Hola.', actions = [], warnings = [], resource = '
             before(window);
         },
     });
+
+    await settle();
     const panel = page.document.getElementById('assistant-panel');
     const toggle = page.document.querySelector('[data-assistant-target="toggle"]');
     const input = page.document.querySelector('[data-assistant-target="input"]');
+    const select = page.document.querySelector('[data-assistant-target="model"]');
     const thinking = page.document.querySelector('[data-assistant-target="thinking"]');
     const messages = page.document.querySelector('[data-assistant-target="messages"]');
     const status = page.document.querySelector('[data-assistant-target="status"]');
@@ -49,6 +69,7 @@ const open = async ({ reply = 'Hola.', actions = [], warnings = [], resource = '
     assert.equal(panel instanceof page.window.HTMLElement, true);
     assert.equal(toggle instanceof page.window.HTMLButtonElement, true);
     assert.equal(input instanceof page.window.HTMLTextAreaElement, true);
+    assert.equal(select instanceof page.window.HTMLSelectElement, true);
     assert.equal(thinking instanceof page.window.HTMLInputElement, true);
     assert.equal(messages instanceof page.window.HTMLOListElement, true);
     assert.equal(status instanceof page.window.HTMLElement, true);
@@ -58,10 +79,14 @@ const open = async ({ reply = 'Hola.', actions = [], warnings = [], resource = '
     return {
         ...page,
         bodies,
-        requests,
+        // The list of models is read when the panel connects, before any message.
+        get requests() {
+            return served.filter((request) => request.url !== '/assistant/models');
+        },
         panel: /** @type {HTMLElement} */ (panel),
         toggle: /** @type {HTMLButtonElement} */ (toggle),
         input: /** @type {HTMLTextAreaElement} */ (input),
+        select: /** @type {HTMLSelectElement} */ (select),
         thinking: /** @type {HTMLInputElement} */ (thinking),
         messages: /** @type {HTMLOListElement} */ (messages),
         status: /** @type {HTMLElement} */ (status),
@@ -182,6 +207,7 @@ test('sending a message shows it, asks the endpoint with the resource and shows 
     assert.deepEqual(page.bodies[0], {
         _token: 'csrf-token',
         messages: [{ role: 'user', content: 'Revisa el texto.' }],
+        model: 'glm-5.4',
         resource: {
             type: 'post',
             id: '1',
@@ -757,4 +783,106 @@ test('the focus stays on the button that opened the panel when the backdrop clos
 
     assert.equal(visible(page.panel), false);
     assertFocused(page.toggle);
+});
+
+test('the panel lists the models, keeps the chosen one and sends it with every message', async () => {
+    const page = await open();
+    const select = /** @type {HTMLSelectElement} */ (page.document.querySelector('[data-assistant-target="model"]'));
+
+    assert.deepEqual([...select.options].map((option) => option.value), ['glm-5.4', 'gpt-oss:20b']);
+    assert.deepEqual([...select.options].map((option) => option.textContent), ['glm-5.4 🛠 👁', 'gpt-oss:20b 🛠']);
+    assert.equal(select.disabled, false);
+    assert.equal(select.value, 'glm-5.4');
+    assert.equal(load(page.window.localStorage, MODEL_KEY), 'glm-5.4');
+
+    select.value = 'gpt-oss:20b';
+    select.dispatchEvent(new page.window.Event('change', { bubbles: true }));
+    assert.equal(load(page.window.localStorage, MODEL_KEY), 'gpt-oss:20b');
+
+    page.toggle.click();
+    await settle();
+    page.input.value = 'Hola.';
+    page.submit();
+    await settle();
+    await settle();
+
+    assert.equal(page.bodies[0].model, 'gpt-oss:20b');
+    assert.equal(page.messages.children.length, 2);
+
+    select.value = 'glm-5.4';
+    select.dispatchEvent(new page.window.Event('change', { bubbles: true }));
+    page.input.value = 'Otra.';
+    page.submit();
+    await settle();
+    await settle();
+
+    // The conversation stays when the model changes.
+    assert.equal(page.bodies[1].model, 'glm-5.4');
+    assert.equal(page.bodies[1].messages.length, 3);
+});
+
+test('a message sent before the list arrives names no model', async () => {
+    const page = await open({ models: () => later().promise });
+    page.toggle.click();
+    await settle();
+    page.input.value = 'Hola.';
+    page.submit();
+    await settle();
+
+    assert.equal(page.bodies[0].model, '');
+});
+
+test('the model the browser keeps is chosen while the provider still offers it', async () => {
+    const page = await open({ before: (window) => { save(window.localStorage, MODEL_KEY, 'gpt-oss:20b'); } });
+
+    assert.equal(page.select.value, 'gpt-oss:20b');
+    assert.equal(load(page.window.localStorage, MODEL_KEY), 'gpt-oss:20b');
+});
+
+test('a model the provider no longer offers gives way to the first of the list', async () => {
+    const page = await open({ before: (window) => { save(window.localStorage, MODEL_KEY, 'deepseek-v4.1-flash'); } });
+
+    assert.equal(page.select.value, 'glm-5.4');
+    assert.equal(load(page.window.localStorage, MODEL_KEY), 'glm-5.4');
+});
+
+test('a panel without models offers none and keeps nothing', async () => {
+    const page = await open({ models: [], before: (window) => { save(window.localStorage, MODEL_KEY, 'gpt-oss:20b'); } });
+
+    assert.equal(page.select.options.length, 0);
+    assert.equal(page.select.disabled, true);
+    assert.equal(load(page.window.localStorage, MODEL_KEY), 'gpt-oss:20b');
+
+    page.toggle.click();
+    await settle();
+    page.input.value = 'Hola.';
+    page.submit();
+    await settle();
+    await settle();
+
+    assert.equal(page.bodies[0].model, '');
+});
+
+test('a model the provider refuses is replaced by the first of a fresh list, and the editor is told', async () => {
+    let lists = 0;
+    const page = await open({
+        refuse: true,
+        models: () => (lists++ === 0 ? ['retired-model'] : ['glm-5.4']),
+        before: (window) => { save(window.localStorage, MODEL_KEY, 'retired-model'); },
+    });
+    page.toggle.click();
+    await settle();
+    page.input.value = 'Hola.';
+    page.submit();
+    await settle();
+    await settle();
+    await settle();
+
+    assert.equal(lists, 2);
+    assert.equal(page.bodies[0].model, 'retired-model');
+    assert.equal(page.select.value, 'glm-5.4');
+    assert.equal(load(page.window.localStorage, MODEL_KEY), 'glm-5.4');
+    assert.equal(page.status.textContent, 'The saved model is gone; it has switched to glm-5.4.');
+    assert.equal(page.input.value, 'Hola.');
+    assert.equal(page.messages.children.length, 0);
 });

@@ -110,9 +110,10 @@ export async function loadPage(page, body, { mocked = ['/api/'], query = '', sty
 
 /**
  * Loads one real Stimulus controller around the markup supplied by the test,
- * styled by the stylesheets of the CMS if asked.
+ * styled by the stylesheets of the CMS if asked. `mocked` names the paths the
+ * test answers itself; the panel reads its models as soon as it connects.
  */
-export async function loadController(page, name, markup, { styled = false } = {}) {
+export async function loadController(page, name, markup, { styled = false, mocked = ['/api/'] } = {}) {
     await loadPage(page, `
         ${markup}
         <script type="module">
@@ -123,6 +124,5 @@ export async function loadController(page, name, markup, { styled = false } = {}
             window.stimulus.register('${name}', Controller);
             requestAnimationFrame(() => { window.controllerLoaded = true; });
         </script>
-    `, { styled });
-    await page.waitForFunction(() => window.controllerLoaded === true);
+    `, { styled, mocked });
 }

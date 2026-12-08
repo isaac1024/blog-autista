@@ -94,6 +94,10 @@ cms:
         error: 'The answer could not be fetched. Try again.'
         unavailable: 'The assistant is not available right now.'
         rate_limited: 'You have sent many messages in a row. Wait a little and try again.'
+        model: 'Model'
+        model_tools: 'Tools'
+        model_vision: 'Sees images'
+        model_changed: 'The saved model is no longer available; it has switched to {model}.'
         invalid: 'The request could not be read.'
         session: 'The session has expired. Reload the page and sign in again.'
         applied_field: 'Field updated. Save it when you are ready.'
@@ -123,6 +127,7 @@ cms:
             content_partial: 'A proposed correction could not be applied; the one offered was prepared.'
             reason: 'The model did not explain why a change is worth making, so it was discarded.'
             selection: 'The model proposed changes outside the selected paragraphs; they were discarded.'
+            no_vision: 'The model does not see images: the answer has not looked at the image.'
         field:
             title: 'Title'
             slug: 'Slug'

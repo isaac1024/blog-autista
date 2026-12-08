@@ -7,6 +7,7 @@ namespace Cms\Tests\Assistant\Infrastructure\Model;
 use Cms\Assistant\Application\AssistantUnavailable;
 use Cms\Assistant\Domain\Reasoning;
 use Cms\Assistant\Infrastructure\Model\OllamaChatModel;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -25,13 +26,14 @@ final class OllamaChatModelTest extends TestCase
                 ['response_headers' => ['content-type' => 'application/json']],
             );
         });
-        $model = new OllamaChatModel($client, 'http://localhost:11434', 'key', 'deepseek-v4.1-flash', 'gemma4:31b');
+        $model = new OllamaChatModel($client, 'http://localhost:11434', 'key');
 
-        self::assertSame('Hola.', $model->reply('Responde.', [], null, Reasoning::On));
+        self::assertSame('Hola.', $model->reply('Responde.', [], 'deepseek-v4.1-flash', null, Reasoning::On));
 
         self::assertIsString($body);
         $payload = json_decode($body, true, flags: \JSON_THROW_ON_ERROR);
         self::assertIsArray($payload);
+        self::assertSame('deepseek-v4.1-flash', $payload['model'] ?? null);
         self::assertTrue($payload['think'] ?? null);
         $tools = $payload['tools'] ?? null;
         self::assertIsArray($tools);
@@ -77,24 +79,31 @@ final class OllamaChatModelTest extends TestCase
                 ['response_headers' => ['content-type' => 'application/json']],
             );
         });
-        $model = new OllamaChatModel($client, 'https://ollama.com', 'key', 'deepseek-v4.1-flash', 'gemma4:31b');
+        $model = new OllamaChatModel($client, 'https://ollama.com', 'key');
 
-        self::assertSame($arguments, json_decode($model->reply('Responde.', []), true, flags: \JSON_THROW_ON_ERROR));
+        self::assertSame($arguments, json_decode($model->reply('Responde.', [], 'deepseek-v4.1-flash'), true, flags: \JSON_THROW_ON_ERROR));
     }
 
-    public function testItRefusesToCallTheModelWithoutTheApiKey(): void
+    #[DataProvider('blanks')]
+    public function testItRefusesToCallTheModelWithoutTheHostTheKeyOrAModel(string $host, string $apiKey, string $model): void
     {
-        $model = new OllamaChatModel(
-            self::createStub(HttpClientInterface::class),
-            'https://ollama.com',
-            '',
-            'deepseek-v4.1-flash',
-            'gemma4:31b',
-        );
+        $chat = new OllamaChatModel(self::createStub(HttpClientInterface::class), $host, $apiKey);
 
         self::expectExceptionObject(AssistantUnavailable::notConfigured());
 
-        $model->reply('Responde.', []);
+        $chat->reply('Responde.', [], $model);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function blanks(): iterable
+    {
+        return [
+            'host' => [' ', 'key', 'deepseek-v4.1-flash'],
+            'key' => ['https://ollama.com', ' ', 'deepseek-v4.1-flash'],
+            'model' => ['https://ollama.com', 'key', '  '],
+        ];
     }
 
     public function testItWrapsAFailureOfTheModel(): void
@@ -103,10 +112,10 @@ final class OllamaChatModelTest extends TestCase
         $client->method('withOptions')->willReturnSelf();
         $client->method('request')->willThrowException(new \RuntimeException('No route to host.'));
 
-        $model = new OllamaChatModel($client, 'https://ollama.com', 'key', 'deepseek-v4.1-flash', 'gemma4:31b');
+        $model = new OllamaChatModel($client, 'https://ollama.com', 'key');
 
         self::expectExceptionObject(AssistantUnavailable::because(new \RuntimeException('No route to host.')));
 
-        $model->reply('Responde.', []);
+        $model->reply('Responde.', [], 'deepseek-v4.1-flash');
     }
 }

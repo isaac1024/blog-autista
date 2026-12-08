@@ -7,31 +7,40 @@ namespace Cms\Assistant\Infrastructure\Console;
 use Cms\Assistant\Application\AssistantUnavailable;
 use Cms\Assistant\Domain\ChatModel;
 use Cms\Assistant\Domain\Conversation;
+use Cms\Assistant\Infrastructure\Model\AvailableModels;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
 /**
- * Asks the configured model for one short answer, so the key, the endpoint,
- * the model and the latency are checked before the panel is opened.
+ * Asks the first model of the list for one short answer, so the key, the
+ * endpoint and the latency are checked before the panel is opened.
  */
 #[AsCommand(
     name: 'cms:assistant:check',
-    description: 'Sends a message to the configured assistant and prints what comes back',
+    description: 'Sends a message to the assistant and prints what comes back',
 )]
 final readonly class AssistantCheckCommand
 {
-    public function __construct(private ChatModel $model) {}
+    public function __construct(private ChatModel $model, private AvailableModels $models) {}
 
     public function __invoke(SymfonyStyle $style): int
     {
-        $style->writeln('Asking the configured model…');
+        $choice = $this->models->first();
+
+        if (null === $choice) {
+            $style->error('No model answered from Ollama: check the key, the endpoint and the list of models.');
+
+            return Command::FAILURE;
+        }
+
+        $style->writeln(\sprintf('Asking %s…', $choice->name));
         $start = microtime(true);
 
         try {
             $answer = $this->model->reply(Conversation::fromPrimitives([
                 ['role' => 'user', 'content' => 'Di sólo: conexión correcta.'],
-            ], null));
+            ], null), $choice);
         } catch (AssistantUnavailable $error) {
             $style->error($error->getMessage());
             $previous = $error->getPrevious();

@@ -44,6 +44,14 @@ final class AssistantTest extends TestCase
         $labels = $assistant->labels();
 
         self::assertSame('cms.assistant.rate_limited', $labels['rateLimited']);
+        self::assertSame('cms.assistant.model_changed', $labels['modelChanged']);
+        self::assertSame([
+            'tools' => 'cms.assistant.model_tools',
+            'vision' => 'cms.assistant.model_vision',
+            'thinking' => 'cms.assistant.reasoning',
+        ], $labels['modelTraits']);
+        self::assertSame(['tools' => '🛠', 'vision' => '👁', 'thinking' => '💭'], $labels['modelIcons']);
+        self::assertSame('🛠 cms.assistant.model_tools · 👁 cms.assistant.model_vision · 💭 cms.assistant.reasoning', $assistant->modelLegend());
         self::assertSame('cms.assistant.applied_content', $labels['appliedContent']);
         self::assertSame('cms.assistant.prepared', $labels['prepared']);
         self::assertSame('cms.assistant.empty', $labels['empty']);
@@ -69,6 +77,7 @@ final class AssistantTest extends TestCase
             'content_partial' => 'cms.assistant.warnings.content_partial',
             'reason' => 'cms.assistant.warnings.reason',
             'selection' => 'cms.assistant.warnings.selection',
+            'no_vision' => 'cms.assistant.warnings.no_vision',
         ], $labels['warnings']);
     }
 

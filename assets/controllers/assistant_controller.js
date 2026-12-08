@@ -4,6 +4,7 @@ import { applyContent, applyField } from '../assistant/apply.js';
 import { selectionOf } from '../assistant/selection.js';
 import { snapshot } from '../assistant/snapshot.js';
 import { forget, load, save } from '../assistant/storage.js';
+import { MODEL_KEY, chosenModel, modelLabel, modelsFrom, refusesModel } from '../assistant/models.js';
 import { history, restored, stored, withMessage } from '../assistant/transcript.js';
 
 /**
@@ -21,6 +22,8 @@ import { history, restored, stored, withMessage } from '../assistant/transcript.
  * @property {string} error
  * @property {string} unavailable
  * @property {string} rateLimited
+ * @property {string} modelChanged
+ * @property {Record<string, string>} modelIcons
  * @property {string} invalid
  * @property {string} session
  * @property {string} appliedField
@@ -65,12 +68,15 @@ import { history, restored, stored, withMessage } from '../assistant/transcript.
  * @property {HTMLButtonElement} sendTarget
  * @property {HTMLButtonElement} stopTarget
  * @property {HTMLInputElement} thinkingTarget
+ * @property {HTMLSelectElement} modelTarget
  * @property {HTMLElement} statusTarget
  * @property {HTMLElement} selectionTarget
  * @property {HTMLElement} selectionTextTarget
  * @property {HTMLButtonElement[]} toggleTargets
  * @property {Labels} labels
  * @property {string} endpoint
+ * @property {string} modelsEndpoint
+ * @property {string} model the model chosen in the panel, '' while there is none
  * @property {string} csrf
  * @property {string} resource
  * @property {string} formId
@@ -105,12 +111,14 @@ const DEFAULT_WIDTH = 24;
  * saving anything itself.
  */
 export default class extends BaseController {
-    static targets = ['panel', 'resizer', 'backdrop', 'empty', 'messages', 'scroll', 'selection', 'selectionText', 'input', 'send', 'stop', 'thinking', 'status', 'toggle'];
+    static targets = ['panel', 'resizer', 'backdrop', 'empty', 'messages', 'scroll', 'selection', 'selectionText', 'input', 'send', 'stop', 'thinking', 'model', 'status', 'toggle'];
 
     connect() {
         const data = this.panelTarget.dataset;
 
         this.endpoint = data.assistantEndpoint ?? '';
+        this.modelsEndpoint = data.assistantModels ?? '';
+        this.model = '';
         this.csrf = data.assistantCsrf ?? '';
         this.resource = data.assistantResource ?? '';
         this.formId = data.assistantForm ?? '';
@@ -131,6 +139,44 @@ export default class extends BaseController {
         this.showIfWide();
         this.panelTarget.addEventListener('keydown', this.onKeydown);
         document.addEventListener('selectionchange', this.onSelectionChange);
+        this.loadModels();
+    }
+
+    /**
+     * Reads the models the provider offers and chooses the one the browser
+     * keeps, or the first of the list when that one is gone.
+     *
+     * @returns {Promise<import('../assistant/models.js').Model[]>}
+     */
+    async loadModels() {
+        const models = await modelsFrom(this.modelsEndpoint);
+        const select = this.modelTarget;
+
+        select.replaceChildren();
+
+        for (const model of models) {
+            const option = document.createElement('option');
+
+            option.value = model.name;
+            option.textContent = modelLabel(model, this.labels.modelIcons);
+            select.append(option);
+        }
+
+        this.model = chosenModel(models, load(window.localStorage, MODEL_KEY));
+        select.disabled = models.length === 0;
+        select.value = this.model;
+
+        if (this.model !== '') {
+            save(window.localStorage, MODEL_KEY, this.model);
+        }
+
+        return models;
+    }
+
+    /** The conversation stays: the next message goes to the model chosen. */
+    changeModel() {
+        this.model = this.modelTarget.value;
+        save(window.localStorage, MODEL_KEY, this.model);
     }
 
     disconnect() {
@@ -428,7 +474,12 @@ export default class extends BaseController {
             }
 
             this.restore(message, text);
-            this.announce(this.messageFor(error));
+
+            if (error instanceof Error && error.message === 'unknown_model') {
+                await this.loadModels();
+            }
+
+            this.announce(error instanceof Error && error.message === 'unknown_model' ? this.messageOfModel() : this.messageFor(error));
         } finally {
             if (turn === this.turn) {
                 this.pending = null;
@@ -463,7 +514,9 @@ export default class extends BaseController {
             }
 
             if (!response.ok) {
-                throw new Error(this.reasonOf(response.status));
+                const unknownModel = response.status === 422 && refusesModel(await response.json().catch(() => null));
+
+                throw new Error(unknownModel ? 'unknown_model' : this.reasonOf(response.status));
             }
 
             if (!(response.headers.get('content-type') ?? '').includes('application/json')) {
@@ -490,7 +543,7 @@ export default class extends BaseController {
         }
     }
 
-    /** @returns {{_token: string, messages: {role: string, content: string}[], resource: null|Record<string, unknown>, thinking: boolean, selection: {field: string, texts: number[]}|null}} */
+    /** @returns {{_token: string, messages: {role: string, content: string}[], resource: null|Record<string, unknown>, thinking: boolean, model: string, selection: {field: string, texts: number[]}|null}} */
     body() {
         const form = this.formElement();
         const resource = form === null ? null : snapshot(form);
@@ -501,6 +554,7 @@ export default class extends BaseController {
             messages: history(this.messages),
             resource: target,
             thinking: this.thinkingTarget.checked,
+            model: this.model,
             selection: this.resource === '' ? null : this.selection,
         };
     }
@@ -913,5 +967,13 @@ export default class extends BaseController {
             default:
                 return this.labels.error;
         }
+    }
+
+    /**
+     * What to say when the provider no longer has the model the browser kept
+     * and the list has just been read again.
+     */
+    messageOfModel() {
+        return this.model === '' ? this.labels.unavailable : this.labels.modelChanged.replace('{model}', this.model);
     }
 }
