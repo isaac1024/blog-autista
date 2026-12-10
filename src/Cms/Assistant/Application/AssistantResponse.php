@@ -13,11 +13,19 @@ final readonly class AssistantResponse
     /**
      * @param list<FieldAction>      $fieldActions
      * @param list<AssistantWarning> $warnings
+     *
+     * @SuppressWarnings("PHPMD.BooleanArgumentFlag")
      */
     public function __construct(
         public string $text,
         public array $fieldActions,
         public ?ContentAction $contentAction,
         public array $warnings,
+        public bool $cancelled = false,
     ) {}
+
+    public static function cancelled(): self
+    {
+        return new self('', [], null, [], true);
+    }
 }

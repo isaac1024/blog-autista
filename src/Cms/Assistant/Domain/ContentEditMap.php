@@ -17,6 +17,9 @@ final class ContentEditMap
     /** @var array<int, true> */
     private array $seen = [];
 
+    /** @var array<int, true> */
+    private array $formatLoss = [];
+
     /**
      * @param list<ContentEdit> $edits
      */
@@ -40,10 +43,25 @@ final class ContentEditMap
         $this->seen[$text] = true;
 
         foreach ($this->byText[$text] as $edit) {
+            if (self::losesFormatting($runs, $edit)) {
+                $this->formatLoss[$text] = true;
+            }
+
             $runs = self::edited($runs, $edit);
         }
 
         return $runs;
+    }
+
+    /**
+     * The units whose correction drops marks or links, as the corrections
+     * were applied, one after the other.
+     *
+     * @return array<int, true>
+     */
+    public function formatLoss(): array
+    {
+        return $this->formatLoss;
     }
 
     /**
@@ -72,6 +90,49 @@ final class ContentEditMap
         }
 
         return $byText;
+    }
+
+    /**
+     * A whole-unit rewrite leaves one plain run, so it drops every mark. A
+     * fragment keeps only the marks of the run where it starts, so it drops
+     * them when the runs it covers do not all share the same format.
+     *
+     * @param list<array<array-key, mixed>> $runs
+     */
+    private static function losesFormatting(array $runs, ContentEdit $edit): bool
+    {
+        if (null === $edit->find) {
+            return [] !== array_filter(
+                $runs,
+                static fn (array $run): bool => [] !== array_diff_key($run, ['text' => true]),
+            );
+        }
+
+        $text = implode('', array_map(static fn (array $run): string => \is_string($run['text'] ?? null) ? $run['text'] : '', $runs));
+        $position = mb_strpos($text, $edit->find);
+
+        if (false === $position) {
+            return false;
+        }
+
+        $end = $position + mb_strlen($edit->find);
+        $offset = 0;
+        $formats = [];
+
+        foreach ($runs as $run) {
+            $length = mb_strlen(\is_string($run['text'] ?? null) ? $run['text'] : '');
+            $runEnd = $offset + $length;
+
+            if ($runEnd > $position && $offset < $end) {
+                $format = $run;
+                unset($format['text']);
+                $formats[serialize($format)] = true;
+            }
+
+            $offset = $runEnd;
+        }
+
+        return \count($formats) > 1;
     }
 
     /**

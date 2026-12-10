@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms\Tests\Assistant\Infrastructure\Model;
 
 use Cms\Assistant\Infrastructure\Model\ActionExtractor;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class ActionExtractorTest extends TestCase
@@ -55,6 +56,36 @@ final class ActionExtractorTest extends TestCase
         self::assertSame('Sólo palabras, sin el objeto que se pidió.', $output->text);
         self::assertSame([], $output->actions);
         self::assertFalse($output->invalidActions);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function editorialStarts(): iterable
+    {
+        yield 'quoted words' => ['"El texto está bien."'];
+        yield 'quoted words with two lines' => ["\"El texto está bien.\nNo cambiaría nada.\""];
+        yield 'bracketed words' => ['[Sugerencia] El texto está bien.'];
+        yield 'a backtick' => ['`slug-del-post` es un buen slug.'];
+    }
+
+    #[DataProvider('editorialStarts')]
+    public function testItKeepsAnEditorialAnswerThatStartsWithATechnicalCharacter(string $raw): void
+    {
+        $output = new ActionExtractor()->extract($raw);
+
+        self::assertSame($raw, $output->text);
+        self::assertSame([], $output->actions);
+        self::assertFalse($output->invalidActions);
+    }
+
+    public function testItStillRepairsAnActionPayloadThatStartsWithABracket(): void
+    {
+        $output = new ActionExtractor()->extract('[{"field": "title", "value": "Otro"');
+
+        self::assertSame('', $output->text);
+        self::assertSame([], $output->actions);
+        self::assertTrue($output->invalidActions);
     }
 
     public function testItReadsAnOldActionBlockWithoutShowingItsJson(): void

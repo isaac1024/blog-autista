@@ -398,18 +398,33 @@ export default class extends BaseController {
             return;
         }
 
-        const detail = /** @type {{content?: unknown}} */ (event.detail);
+        const detail = /** @type {{content?: unknown, focus?: unknown, applied?: unknown}} */ (event.detail);
+        const applied = typeof detail.applied === 'function'
+            ? /** @type {(result: boolean) => void} */ (detail.applied)
+            : null;
 
         if (typeof detail.content !== 'string') {
+            applied?.(false);
+
             return;
         }
 
+        let changed = false;
+
         try {
-            this.editor.commands.setContent(JSON.parse(detail.content));
-            this.editor.commands.focus();
+            // Tiptap may normalize what it accepts: the document it keeps is
+            // the one the editor has, not necessarily the proposed JSON. The
+            // panel only needs to know that the document was accepted.
+            changed = this.editor.commands.setContent(JSON.parse(detail.content), { errorOnInvalidContent: true });
+
+            if (changed && detail.focus !== false) {
+                this.editor.commands.focus();
+            }
         } catch {
-            // The panel tells what failed; the text is left as it was.
+            // The panel announces the failure; the text is left as it was.
         }
+
+        applied?.(changed);
     };
 
     /** Looks up the images and the pages the text cites that the editor doesn't know yet. */

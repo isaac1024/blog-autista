@@ -45,6 +45,7 @@ final class AssistantTest extends TestCase
 
         self::assertSame('cms.assistant.rate_limited', $labels['rateLimited']);
         self::assertSame('cms.assistant.model_changed', $labels['modelChanged']);
+        self::assertSame('cms.assistant.confirm_new_chat', $labels['confirmNewChat']);
         self::assertSame([
             'tools' => 'cms.assistant.model_tools',
             'vision' => 'cms.assistant.model_vision',
@@ -78,6 +79,7 @@ final class AssistantTest extends TestCase
             'reason' => 'cms.assistant.warnings.reason',
             'selection' => 'cms.assistant.warnings.selection',
             'no_vision' => 'cms.assistant.warnings.no_vision',
+            'image' => 'cms.assistant.warnings.image',
         ], $labels['warnings']);
     }
 
@@ -90,12 +92,21 @@ final class AssistantTest extends TestCase
         $assistant->mount('/assistant/chat', 'token', 'post:01a1b801-ce58-723d-8234-b76d9105d001');
     }
 
-    public function testItRefusesToOpenWithoutAnEndpointOrAToken(): void
+    public function testItRefusesToOpenWithoutAnEndpoint(): void
     {
         $assistant = new Assistant(new CatalogueTranslator());
 
         self::expectException(\InvalidArgumentException::class);
 
-        $assistant->mount('', 'token');
+        $assistant->mount('  ', 'token');
+    }
+
+    public function testItRefusesToOpenWithoutAToken(): void
+    {
+        $assistant = new Assistant(new CatalogueTranslator());
+
+        self::expectException(\InvalidArgumentException::class);
+
+        $assistant->mount('/assistant/chat', '  ');
     }
 }

@@ -133,8 +133,22 @@ final readonly class ActionExtractor
 
     private static function looksTechnical(string $raw): bool
     {
-        return 1 === preg_match('/^[\{\[\]`"]/', $raw)
-            || str_contains($raw, 'assistant-actions')
-            || 1 === preg_match('/"(?:reply|actions)"\s*:/', $raw);
+        if (str_contains($raw, 'assistant-actions')
+            || 1 === preg_match('/"(?:reply|actions|field)"\s*:/', $raw)) {
+            return true;
+        }
+
+        // A brace starts an object; a quoted answer, a backtick or a bracket
+        // are ordinary prose unless they carry the keys of an action payload.
+        if (str_starts_with($raw, '{')) {
+            return true;
+        }
+
+        if (str_starts_with($raw, '```')) {
+            return 1 === preg_match('/^```(?:json|assistant-actions)?[ \t]*\R?[\[{]/s', $raw);
+        }
+
+        return str_starts_with($raw, '[')
+            && 1 === preg_match('/^\s*\[\s*\{/', $raw);
     }
 }

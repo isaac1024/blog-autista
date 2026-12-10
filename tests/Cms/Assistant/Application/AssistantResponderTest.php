@@ -7,6 +7,7 @@ namespace Cms\Tests\Assistant\Application;
 use Cms\Assistant\Application\AssistantResponder;
 use Cms\Assistant\Application\AssistantResponse;
 use Cms\Assistant\Application\AssistantWarning;
+use Cms\Assistant\Domain\Cancellation;
 use Cms\Assistant\Domain\ChatModel;
 use Cms\Assistant\Domain\ModelAnswer;
 use Cms\Assistant\Domain\ModelChoice;
@@ -40,6 +41,18 @@ final class AssistantResponderTest extends TestCase
         self::assertSame('Revisa este texto.', $model->conversation->messages[0]->content);
         self::assertSame('post-1', $model->conversation->resource?->id);
         self::assertSame(Reasoning::Off, $model->reasoning);
+    }
+
+    public function testItDoesNotOfferAnAnswerWhenTheEditorStoppedMeanwhile(): void
+    {
+        $reply = (new AssistantResponder(
+            [['role' => 'user', 'content' => 'Hola.']],
+            null,
+        ))(new RecordingChatModel(ModelAnswerMother::text('Tarde.')), new ModelChoice('glm-5.4', ['completion']), Cancellation::while(static fn (): bool => true));
+
+        self::assertTrue($reply->cancelled);
+        self::assertSame('', $reply->text);
+        self::assertSame([], $reply->fieldActions);
     }
 
     public function testItTellsTheModelWhetherTheEditorAskedForReasoning(): void
@@ -170,10 +183,40 @@ final class AssistantResponderTest extends TestCase
         self::assertSame([AssistantWarning::TooMany], $reply->warnings);
     }
 
+    public function testItReadsTenActionsWithoutSayingThereAreMore(): void
+    {
+        $actions = [];
+
+        for ($index = 1; $index <= 10; ++$index) {
+            $actions[] = ['field' => 'title', 'label' => 'Título '.$index, 'value' => 'Un título '.$index];
+        }
+
+        $reply = self::ask(self::model(self::rawActions(json_encode(['actions' => $actions], \JSON_THROW_ON_ERROR))), self::post());
+
+        self::assertCount(10, $reply->fieldActions);
+        self::assertSame([], $reply->warnings);
+    }
+
+    public function testItDoesNotReadAnActionBeyondTheTenth(): void
+    {
+        $actions = [];
+
+        for ($index = 1; $index <= 11; ++$index) {
+            $actions[] = ['field' => 'title', 'label' => 'Título '.$index, 'value' => 'Un título '.$index];
+        }
+
+        $actions[] = ['field' => 17];
+
+        $reply = self::ask(self::model(self::rawActions(json_encode(['actions' => $actions], \JSON_THROW_ON_ERROR))), self::post());
+
+        self::assertCount(10, $reply->fieldActions);
+        self::assertSame([AssistantWarning::TooMany], $reply->warnings);
+    }
+
     public function testItCutsTheLabelOfAnAction(): void
     {
         $reply = self::ask(
-            self::model(self::rawActions('{"actions":[{"field":"title","label":"'.str_repeat('a', 200).'","value":"Un título"}]}')),
+            self::model(self::rawActions('{"actions":[{"field":"title","label":"'.str_repeat('a', 200).'","value":"Otro título"}]}')),
             self::post(),
         );
 
@@ -182,7 +225,7 @@ final class AssistantResponderTest extends TestCase
 
     public function testItNamesNoLabelWhenTheModelGivesNone(): void
     {
-        $reply = self::ask(self::model(self::rawActions('{"actions":[{"field":"title","value":"Un título"}]}')), self::post());
+        $reply = self::ask(self::model(self::rawActions('{"actions":[{"field":"title","value":"Otro título"}]}')), self::post());
 
         self::assertSame('', $reply->fieldActions[0]->label);
     }
@@ -425,6 +468,82 @@ final class AssistantResponderTest extends TestCase
         self::assertTrue($reply->contentAction->changes[0]->losesFormatting);
     }
 
+    public function testItDoesNotOfferAValueTheFieldAlreadyHas(): void
+    {
+        $reply = self::ask(
+            self::model(self::rawActions('{"actions":[{"field":"title","value":"Un título"}]}')),
+            self::post(),
+        );
+
+        self::assertSame([], $reply->fieldActions);
+        self::assertSame([], $reply->warnings);
+    }
+
+    public function testItDoesNotOfferTheSameFieldValueTwice(): void
+    {
+        $reply = self::ask(
+            self::model(self::rawActions('{"actions":[{"field":"meta_description","value":"Una descripción."},{"field":"meta_description","value":"Una descripción."}]}')),
+            self::post(),
+        );
+
+        self::assertCount(1, $reply->fieldActions);
+    }
+
+    public function testItDoesNotOfferAContentRevisionThatChangesNothing(): void
+    {
+        $reply = self::ask(
+            self::model(self::rawActions('{"actions":[{"field":"content","edits":[{"text":0,"find":"palabara","replace":"palabara"}]}]}')),
+            self::post(),
+        );
+
+        self::assertNull($reply->contentAction);
+        self::assertSame([], $reply->warnings);
+    }
+
+    public function testItDoesNotOfferOtherFieldsWhileTheEditorSelectedContent(): void
+    {
+        $input = self::postWithContent(
+            RichTextMother::paragraph('Uno'),
+            RichTextMother::paragraph('Dos'),
+        );
+        $resource = $input['resource'];
+        self::assertNotNull($resource);
+        $resource['selection'] = ['content' => [0]];
+        $input['resource'] = $resource;
+
+        $reply = self::ask(
+            self::model(self::rawActions('{"actions":[{"field":"title","value":"Otro título"}]}')),
+            $input,
+        );
+
+        self::assertSame([], $reply->fieldActions);
+        self::assertSame([AssistantWarning::Selection], $reply->warnings);
+    }
+
+    public function testItWarnsWhenTheImageOfTheResourceCouldNotBeAttached(): void
+    {
+        $reply = self::ask(
+            self::model(new ModelAnswer('He revisado la información de la imagen.', [], false, true)),
+            self::image(),
+        );
+
+        self::assertSame([AssistantWarning::Image], $reply->warnings);
+    }
+
+    public function testItRefusesAnEditWithoutAReason(): void
+    {
+        $reply = self::ask(
+            self::model(new ModelAnswer('Una respuesta.', [[
+                'field' => 'content',
+                'edits' => [['text' => 0, 'find' => 'palabara', 'replace' => 'palabra']],
+            ]], false)),
+            self::post(),
+        );
+
+        self::assertNull($reply->contentAction);
+        self::assertSame([AssistantWarning::Reason], $reply->warnings);
+    }
+
     public function testItOnlyAppliesContentEditsWithinTheSelection(): void
     {
         $input = self::postWithContent(
@@ -483,11 +602,11 @@ final class AssistantResponderTest extends TestCase
      */
     public static function contentRules(): iterable
     {
-        yield 'a caption of one short paragraph' => ['image', 'caption', [RichTextMother::paragraph('Un gato en el sofá')], 'Un gato en el sofá', null];
-        yield 'a caption beyond its length' => ['image', 'caption', [RichTextMother::paragraph(str_repeat('a', 201))], str_repeat('a', 201), AssistantWarning::Content];
+        yield 'a caption of one short paragraph' => ['image', 'caption', [RichTextMother::paragraph('Un gato en el sofá')], 'Un gato en el sillón', null];
+        yield 'a caption beyond its length' => ['image', 'caption', [RichTextMother::paragraph(str_repeat('a', 201))], str_repeat('a', 200).'b', AssistantWarning::Content];
         yield 'a caption of two paragraphs' => ['image', 'caption', [RichTextMother::paragraph('Un gato'), RichTextMother::paragraph('en el sofá')], 'Un gato', AssistantWarning::Content];
-        yield 'a long post content' => ['post', 'content', [RichTextMother::paragraph(str_repeat('a', 201))], str_repeat('a', 201), null];
-        yield 'a long author bio' => ['author', 'bio', [RichTextMother::paragraph(str_repeat('a', 201))], str_repeat('a', 201), null];
+        yield 'a long post content' => ['post', 'content', [RichTextMother::paragraph(str_repeat('a', 201))], str_repeat('a', 200).'b', null];
+        yield 'a long author bio' => ['author', 'bio', [RichTextMother::paragraph(str_repeat('a', 201))], str_repeat('a', 200).'b', null];
     }
 
     /**

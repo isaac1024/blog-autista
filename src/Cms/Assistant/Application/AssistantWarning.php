@@ -20,4 +20,5 @@ enum AssistantWarning: string
     case Reason = 'reason';
     case Selection = 'selection';
     case NoVision = 'no_vision';
+    case Image = 'image';
 }

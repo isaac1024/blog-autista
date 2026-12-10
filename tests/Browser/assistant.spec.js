@@ -2,11 +2,24 @@ import { assistant, postForm } from '../Markup/assistant.js';
 import { richTextEditor } from '../Markup/rich_text_editor.js';
 import { expect, loadController, loadPage, test } from './support/test.js';
 
+const MODELS = [
+    { name: 'glm-5.4', capabilities: ['completion', 'tools', 'vision'] },
+    { name: 'gpt-oss:20b', capabilities: ['completion', 'tools'] },
+];
+
+/**
+ * @param {import('@playwright/test').Page} page
+ */
+const mockModels = async (page) => {
+    await page.route('**/assistant/models', (route) => route.fulfill({ json: MODELS }));
+};
+
 /**
  * @param {import('@playwright/test').Page} page
  * @param {Record<string, unknown>} document
  */
 const loadAssistantEditor = async (page, document) => {
+    await mockModels(page);
     await loadPage(page, `
         ${assistant({ resource: 'post:1', form: 'post-form', children: `<form id="post-form">${richTextEditor({ document })}</form>` })}
         <script type="module">
@@ -19,7 +32,7 @@ const loadAssistantEditor = async (page, document) => {
             window.stimulus.register('rich-text-editor', RichTextEditor);
             requestAnimationFrame(() => { window.controllerLoaded = true; });
         </script>
-    `, { styled: true });
+    `, { styled: true, mocked: ['/api/', '/assistant/'] });
     await page.waitForFunction(() => window.controllerLoaded === true);
     await page.locator('.ProseMirror').waitFor();
 };
@@ -56,7 +69,8 @@ test('dragging its edge resizes the panel and remembers the width', async ({ pag
 });
 
 test('a message sends the form as it is and shows the answer', async ({ page }) => {
-    await loadController(page, 'assistant', assistant({ resource: 'post:1', form: 'post-form', children: postForm() }), { styled: true });
+    await mockModels(page);
+    await loadController(page, 'assistant', assistant({ resource: 'post:1', form: 'post-form', children: postForm() }), { styled: true, mocked: ['/api/', '/assistant/'] });
 
     /** @type {{messages: {role: string, content: string}[], resource: {type: string, fields: Record<string, string>, contents: Record<string, string>}, thinking: boolean}|null} */
     let body = null;
@@ -186,8 +200,72 @@ test('a content action is applied to the real editor and can be undone', async (
     await expect(page.locator('[data-assistant-target="status"]')).toHaveText('Undone');
 });
 
+test('on a narrow screen the drawer traps the focus and frees the page when closed', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    await mockModels(page);
+    await loadController(page, 'assistant', `<main><button type="button">Outside</button></main>${assistant()}`, { styled: true, mocked: ['/api/', '/assistant/'] });
+
+    await page.getByRole('button', { name: 'Assistant', exact: true }).click();
+    await expect(page.locator('[data-assistant-target="model"] option')).toHaveCount(2);
+
+    await expect(page.locator('#assistant-panel')).toHaveAttribute('role', 'dialog');
+    await expect(page.locator('#assistant-panel')).toHaveAttribute('aria-modal', 'true');
+    expect(await page.evaluate(() => document.querySelector('main')?.hasAttribute('inert') === true)).toBe(true);
+
+    await page.locator('[data-assistant-target="send"]').focus();
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe('New conversation');
+
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#assistant-panel')).toHaveClass(/hidden/);
+    await expect(page.locator('#assistant-panel')).not.toHaveClass(/flex/);
+    expect(await page.evaluate(() => document.querySelector('main')?.hasAttribute('inert') === false)).toBe(true);
+});
+
+test('the open panel becomes a drawer when the screen narrows', async ({ page }) => {
+    await mockModels(page);
+    await loadController(page, 'assistant', assistant(), { styled: true, mocked: ['/api/', '/assistant/'] });
+
+    await page.setViewportSize({ width: 375, height: 800 });
+    await expect(page.locator('#assistant-panel')).toHaveAttribute('role', 'dialog');
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.locator('#assistant-panel')).not.toHaveAttribute('role', 'dialog');
+});
+
+test('on a narrow screen applying leaves the focus inside the drawer', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    const original = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Hola' }] }] };
+    const corrected = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Corregido' }] }] };
+    await loadAssistantEditor(page, original);
+    await page.route('**/assistant/chat', (route) => route.fulfill({
+        json: {
+            reply: 'He revisado el texto.',
+            warnings: [],
+            actions: [{
+                field: 'content',
+                kind: 'content',
+                label: 'Correcciones',
+                reason: 'Se lee mejor.',
+                value: JSON.stringify(corrected),
+                changes: [{ text: 0, before: 'Hola', after: 'Corregido', reason: 'Corrige una errata.', losesFormatting: false }],
+            }],
+        },
+    }));
+
+    await page.getByRole('button', { name: 'Assistant', exact: true }).click();
+    await page.locator('[data-assistant-target="input"]').fill('Corrige el texto.');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Apply', exact: true }).click();
+
+    expect(await page.evaluate(() => document.activeElement?.textContent?.includes('Content · Correcciones') === true)).toBe(true);
+    expect(await page.locator('input[name="content"]').evaluate((input) => input.ownerDocument.activeElement === input)).toBe(false);
+    await expect(page.locator('[data-assistant-target="status"]')).toHaveText('Content applied');
+});
+
 test('reasoning is off by default and can be turned on', async ({ page }) => {
-    await loadController(page, 'assistant', assistant({ resource: 'post:1', form: 'post-form', children: postForm() }), { styled: true });
+    await mockModels(page);
+    await loadController(page, 'assistant', assistant({ resource: 'post:1', form: 'post-form', children: postForm() }), { styled: true, mocked: ['/api/', '/assistant/'] });
 
     /** @type {{thinking: boolean}|null} */
     let body = null;

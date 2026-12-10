@@ -211,6 +211,37 @@ final class ChatInputFactoryTest extends TestCase
         self::factory()->create(new ChatPayload([['role' => 'user', 'content' => '   ']], null));
     }
 
+    public function testItAcceptsAMessageOfExactlyItsLength(): void
+    {
+        $input = self::factory()->create(new ChatPayload([['role' => 'user', 'content' => str_repeat('a', 8000)]], null));
+
+        self::assertSame(str_repeat('a', 8000), $input->messages[0]['content']);
+    }
+
+    public function testItAcceptsTwoHundredSelectedBlocks(): void
+    {
+        $input = self::factory()->create(new ChatPayload(
+            [['role' => 'user', 'content' => 'Revisa la selección.']],
+            ['type' => 'post', 'id' => 'post-1', 'contents' => ['content' => self::documentWithParagraphs(200)]],
+            false,
+            ['field' => 'content', 'texts' => range(0, 199)],
+        ));
+
+        self::assertSame(['content' => range(0, 199)], $input->resource['selection'] ?? null);
+    }
+
+    public function testItRefusesMoreThanTwoHundredSelectedBlocks(): void
+    {
+        self::expectException(UnprocessableEntityHttpException::class);
+
+        self::factory()->create(new ChatPayload(
+            [['role' => 'user', 'content' => 'Revisa la selección.']],
+            ['type' => 'post', 'id' => 'post-1', 'contents' => ['content' => self::documentWithParagraphs(201)]],
+            false,
+            ['field' => 'content', 'texts' => range(0, 200)],
+        ));
+    }
+
     public function testItRefusesAMessageBeyondItsLength(): void
     {
         self::expectException(UnprocessableEntityHttpException::class);
@@ -327,10 +358,14 @@ final class ChatInputFactoryTest extends TestCase
 
     private static function documentWithTwoParagraphs(): string
     {
+        return self::documentWithParagraphs(2);
+    }
+
+    private static function documentWithParagraphs(int $count): string
+    {
         return json_encode(
             new TiptapRichText()->toTiptap(RichText::fromArray(RichTextMother::stored(
-                RichTextMother::paragraph('Uno'),
-                RichTextMother::paragraph('Dos'),
+                ...array_map(static fn (int $index): array => RichTextMother::paragraph('Párrafo '.$index), range(0, $count - 1)),
             ))->toArray()),
             \JSON_THROW_ON_ERROR,
         );

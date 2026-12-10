@@ -74,6 +74,7 @@ cms:
         title: 'Editorial assistant'
         close: 'Close the assistant'
         new_chat: 'New conversation'
+        confirm_new_chat: 'Start a new conversation? The current one will be deleted.'
         resize: 'Resize the assistant'
         context:
             post: 'About this post'
@@ -97,7 +98,7 @@ cms:
         model: 'Model'
         model_tools: 'Tools'
         model_vision: 'Sees images'
-        model_changed: 'The saved model is no longer available; it has switched to {model}.'
+        model_changed: 'The model {model} is no longer available; another one has been chosen.'
         invalid: 'The request could not be read.'
         session: 'The session has expired. Reload the page and sign in again.'
         applied_field: 'Field updated. Save it when you are ready.'
@@ -128,6 +129,7 @@ cms:
             reason: 'The model did not explain why a change is worth making, so it was discarded.'
             selection: 'The model proposed changes outside the selected paragraphs; they were discarded.'
             no_vision: 'The model does not see images: the answer has not looked at the image.'
+            image: 'The image could not be attached: the answer has only read the texts.'
         field:
             title: 'Title'
             slug: 'Slug'

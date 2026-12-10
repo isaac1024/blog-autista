@@ -1,11 +1,13 @@
 import { Controller } from '@hotwired/stimulus';
 import { answerOf } from '../assistant/answer.js';
 import { applyContent, applyField } from '../assistant/apply.js';
+import { requestId } from '../assistant/request_id.js';
 import { selectionOf } from '../assistant/selection.js';
 import { snapshot } from '../assistant/snapshot.js';
 import { forget, load, save } from '../assistant/storage.js';
 import { MODEL_KEY, chosenModel, modelLabel, modelsFrom, refusesModel } from '../assistant/models.js';
 import { history, restored, stored, withMessage } from '../assistant/transcript.js';
+import { LatestRequest } from '../shared/latest_request.js';
 
 /**
  * @typedef {import('../assistant/transcript.js').Message} Message
@@ -43,6 +45,7 @@ import { history, restored, stored, withMessage } from '../assistant/transcript.
  * @property {string} selection
  * @property {string} clearSelection
  * @property {string} changes
+ * @property {string} confirmNewChat
  * @property {Record<string, string>} warnings
  * @property {string} title
  * @property {string} slug
@@ -76,20 +79,35 @@ import { history, restored, stored, withMessage } from '../assistant/transcript.
  * @property {Labels} labels
  * @property {string} endpoint
  * @property {string} modelsEndpoint
+ * @property {string} cancelEndpoint
+ * @property {string} cancelToken
  * @property {string} model the model chosen in the panel, '' while there is none
+ * @property {'loading'|'ready'|'empty'|'unavailable'} modelsState
+ * @property {Promise<import('../assistant/models.js').Model[]>|null} modelsPromise
+ * @property {AbortController} owner
+ * @property {LatestRequest} modelRequests
+ * @property {boolean} waiting
+ * @property {boolean} starting
  * @property {string} csrf
  * @property {string} resource
  * @property {string} formId
  * @property {string} key
  * @property {Message[]} messages
  * @property {AbortController|null} pending
+ * @property {string} pendingRequestId
  * @property {Message|null} pendingMessage
  * @property {string} pendingText
  * @property {{field: string, texts: number[]}|null} selection
  * @property {() => void} onSelectionChange
  * @property {number} turn
  * @property {HTMLElement|null} openedFrom
+ * @property {HTMLElement[]} inerted
+ * @property {boolean} modal
  * @property {(event: KeyboardEvent) => void} onKeydown
+ * @property {() => void} onPageHide
+ * @property {(event: KeyboardEvent) => void} onDrawerKeydown
+ * @property {MediaQueryList|null} viewport
+ * @property {() => void} onViewportChange
  * @property {number} width
  * @property {{x: number, width: number}|null} resizing
  * @property {(event: PointerEvent) => void} onResize
@@ -118,6 +136,8 @@ export default class extends BaseController {
 
         this.endpoint = data.assistantEndpoint ?? '';
         this.modelsEndpoint = data.assistantModels ?? '';
+        this.cancelEndpoint = data.assistantCancel ?? '';
+        this.cancelToken = data.assistantCancelToken ?? '';
         this.model = '';
         this.csrf = data.assistantCsrf ?? '';
         this.resource = data.assistantResource ?? '';
@@ -129,17 +149,38 @@ export default class extends BaseController {
         this.key = `assistant:${this.resource === '' ? 'general' : this.resource}`;
         this.messages = restored(load(window.sessionStorage, this.key));
         this.pending = null;
+        this.pendingRequestId = '';
         this.pendingMessage = null;
         this.pendingText = '';
+        // A reload during an answer leaves its question as the last turn:
+        // it goes back to the box so it can be sent again.
+        const unanswered = this.messages.at(-1);
+
+        if (unanswered?.role === 'user') {
+            this.messages = this.messages.slice(0, -1);
+            this.pendingText = unanswered.text;
+            this.inputTarget.value = unanswered.text;
+        }
+
         this.selection = null;
         this.turn = 0;
+        this.starting = false;
+        this.waiting = false;
         this.openedFrom = null;
+        this.inerted = [];
+        this.modal = false;
+        this.owner = new AbortController();
+        this.modelRequests = new LatestRequest(this.owner.signal);
+        this.viewport = window.matchMedia?.('(min-width: 1280px)') ?? null;
+        this.viewport?.addEventListener('change', this.onViewportChange);
+        this.modelsState = 'loading';
+        this.modelsPromise = this.loadModels();
         this.renderAll();
         this.renderSelection();
         this.showIfWide();
         this.panelTarget.addEventListener('keydown', this.onKeydown);
+        window.addEventListener('pagehide', this.onPageHide);
         document.addEventListener('selectionchange', this.onSelectionChange);
-        this.loadModels();
     }
 
     /**
@@ -149,10 +190,24 @@ export default class extends BaseController {
      * @returns {Promise<import('../assistant/models.js').Model[]>}
      */
     async loadModels() {
-        const models = await modelsFrom(this.modelsEndpoint);
-        const select = this.modelTarget;
+        const signal = this.modelRequests.next();
+        const models = await modelsFrom(this.modelsEndpoint, fetch, signal);
 
+        if (signal.aborted) {
+            return [];
+        }
+
+        const select = this.modelTarget;
         select.replaceChildren();
+
+        if (models === null) {
+            this.modelsState = 'unavailable';
+            this.model = '';
+            select.disabled = true;
+            this.syncComposer();
+
+            return [];
+        }
 
         for (const model of models) {
             const option = document.createElement('option');
@@ -163,8 +218,10 @@ export default class extends BaseController {
         }
 
         this.model = chosenModel(models, load(window.localStorage, MODEL_KEY));
-        select.disabled = models.length === 0;
+        this.modelsState = models.length === 0 ? 'empty' : 'ready';
+        select.disabled = this.modelsState !== 'ready';
         select.value = this.model;
+        this.syncComposer();
 
         if (this.model !== '') {
             save(window.localStorage, MODEL_KEY, this.model);
@@ -181,15 +238,26 @@ export default class extends BaseController {
 
     disconnect() {
         const pending = this.pending;
+        this.cancelRequest(this.pendingRequestId);
+        this.pendingRequestId = '';
 
         this.turn += 1;
         this.pending = null;
         pending?.abort();
+        this.owner.abort();
+        this.releaseDrawer();
+        this.viewport?.removeEventListener('change', this.onViewportChange);
+        window.removeEventListener('pagehide', this.onPageHide);
         document.removeEventListener('pointermove', this.onResize);
         document.removeEventListener('pointerup', this.stopResize);
         document.removeEventListener('selectionchange', this.onSelectionChange);
         this.panelTarget.removeEventListener('keydown', this.onKeydown);
     }
+
+    /** The page is going away: finish the turn, also if it may come from the bfcache. */
+    onPageHide = () => {
+        this.stop();
+    };
 
     /** @param {KeyboardEvent} event */
     onKeydown = (event) => {
@@ -238,7 +306,116 @@ export default class extends BaseController {
         this.panelTarget.classList.add('flex');
         this.backdropTarget.classList.remove('hidden');
         this.toggleTargets.forEach((toggle) => toggle.setAttribute('aria-expanded', 'true'));
+
+        this.enterDrawer();
         this.scrollToEnd();
+    }
+
+    enterDrawer() {
+        if (!this.drawer() || this.modal) {
+            return;
+        }
+
+        this.modal = true;
+        this.panelTarget.setAttribute('role', 'dialog');
+        this.panelTarget.setAttribute('aria-modal', 'true');
+        this.lockBackground();
+        document.addEventListener('keydown', this.onDrawerKeydown);
+    }
+
+    onViewportChange = () => {
+        if (!this.isOpen()) {
+            return;
+        }
+
+        if (this.drawer()) {
+            this.enterDrawer();
+        } else {
+            this.releaseDrawer();
+        }
+    };
+
+    /**
+     * Everything outside the branch of the page that holds the panel stops
+     * taking clicks and the focus, as a modal drawer does.
+     */
+    lockBackground() {
+        let branch = this.element;
+        let parent = branch.parentElement;
+
+        while (parent !== null && parent !== document.documentElement) {
+            for (const sibling of parent.children) {
+                if (sibling !== branch && sibling instanceof HTMLElement && !sibling.hasAttribute('inert')) {
+                    sibling.setAttribute('inert', '');
+                    this.inerted.push(sibling);
+                }
+            }
+
+            branch = parent;
+            parent = branch.parentElement;
+        }
+    }
+
+    releaseDrawer() {
+        this.modal = false;
+        this.panelTarget.removeAttribute('role');
+        this.panelTarget.removeAttribute('aria-modal');
+        document.removeEventListener('keydown', this.onDrawerKeydown);
+
+        for (const element of this.inerted) {
+            element.removeAttribute('inert');
+        }
+
+        this.inerted = [];
+    }
+
+    /** @param {KeyboardEvent} event */
+    onDrawerKeydown = (event) => {
+        if (!this.modal) {
+            return;
+        }
+
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            this.closePanel();
+
+            return;
+        }
+
+        if (event.key !== 'Tab') {
+            return;
+        }
+
+        const focusable = this.focusable();
+        const first = focusable[0];
+        const last = focusable.at(-1);
+        const active = document.activeElement;
+
+        if (undefined === first || undefined === last) {
+            return;
+        }
+
+        if (!(active instanceof HTMLElement) || !focusable.includes(active)) {
+            event.preventDefault();
+            (event.shiftKey ? last : first).focus();
+        } else if (event.shiftKey && active === first) {
+            event.preventDefault();
+            last.focus();
+        } else if (!event.shiftKey && active === last) {
+            event.preventDefault();
+            first.focus();
+        }
+    };
+
+    /** @returns {HTMLElement[]} */
+    focusable() {
+        return /** @type {HTMLElement[]} */ ([...this.panelTarget.querySelectorAll('a[href], button, input, select, textarea, [tabindex]')]
+            .filter((element) => element instanceof HTMLElement
+                && element.tabIndex >= 0
+                && !element.hasAttribute('disabled')
+                && element.closest('[hidden]') === null
+                && !(this.drawer() && element === this.resizerTarget)
+                && element.getClientRects().length > 0));
     }
 
     showIfWide() {
@@ -315,6 +492,7 @@ export default class extends BaseController {
         this.panelTarget.classList.remove('flex');
         this.backdropTarget.classList.add('hidden');
         this.toggleTargets.forEach((toggle) => toggle.setAttribute('aria-expanded', 'false'));
+        this.releaseDrawer();
         const target = this.openedFrom?.isConnected === true
             ? this.openedFrom
             : this.toggleTargets.find((toggle) => toggle.offsetParent !== null) ?? this.toggleTargets[0];
@@ -349,12 +527,20 @@ export default class extends BaseController {
 
     /** @param {KeyboardEvent} event */
     sendOnEnter(event) {
-        if (event.key !== 'Enter' || event.shiftKey || event.isComposing) {
+        if (event.key !== 'Enter' || event.shiftKey || event.isComposing || !this.canSubmit()) {
             return;
         }
 
         event.preventDefault();
         void this.submit();
+    }
+
+    /** Whether the panel can send what the box holds now, or after its models arrive. */
+    canSubmit() {
+        return this.pending === null
+            && !this.starting
+            && this.inputTarget.value.trim() !== ''
+            && (this.modelsState === 'loading' || this.modelsState === 'ready');
     }
 
     stop() {
@@ -365,6 +551,8 @@ export default class extends BaseController {
         const pending = this.pending;
         const message = this.pendingMessage;
         const text = this.pendingText;
+        this.cancelRequest(this.pendingRequestId);
+        this.pendingRequestId = '';
         this.turn += 1;
         this.pending = null;
         pending.abort();
@@ -375,6 +563,25 @@ export default class extends BaseController {
         }
 
         this.announce(this.labels.stopped);
+    }
+
+    /**
+     * Tells the server the editor is no longer waiting for a request, so it
+     * does not send the repair call nor answer a turn already dismissed.
+     *
+     * @param {string} requestId
+     */
+    cancelRequest(requestId) {
+        if (requestId === '' || this.cancelEndpoint === '') {
+            return;
+        }
+
+        void fetch(this.cancelEndpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({ _token: this.cancelToken, requestId }),
+            keepalive: true,
+        }).catch(() => {});
     }
 
     clearSelection() {
@@ -399,11 +606,19 @@ export default class extends BaseController {
     }
 
     newChat() {
+        if (this.messages.length > 0 && !window.confirm(this.labels.confirmNewChat)) {
+            return;
+        }
+
         const pending = this.pending;
 
         if (pending !== null) {
+            this.cancelRequest(this.pendingRequestId);
+            this.pendingRequestId = '';
             this.turn += 1;
             this.pending = null;
+            this.pendingMessage = null;
+            this.pendingText = '';
             pending.abort();
         }
 
@@ -419,9 +634,33 @@ export default class extends BaseController {
     }
 
     async submit() {
+        if (this.pending !== null || this.starting) {
+            return;
+        }
+
+        if (this.modelsState === 'loading') {
+            this.starting = true;
+
+            try {
+                await this.modelsPromise;
+            } finally {
+                this.starting = false;
+            }
+        }
+
+        if (this.pending !== null || this.owner.signal.aborted) {
+            return;
+        }
+
         const text = this.inputTarget.value.trim();
 
-        if (this.pending !== null || text === '') {
+        if (text === '') {
+            return;
+        }
+
+        if (this.modelsState !== 'ready' || this.model === '') {
+            this.announce(this.labels.unavailable);
+
             return;
         }
 
@@ -441,11 +680,13 @@ export default class extends BaseController {
         this.save();
         this.inputTarget.value = '';
         this.setWaiting(true);
+        const requestedModel = this.model;
         this.pending = new AbortController();
         this.pendingMessage = message;
         this.pendingText = text;
+        this.pendingRequestId = requestId();
         const turn = ++this.turn;
-        const answer = this.fetchAnswer(turn);
+        const answer = this.fetchAnswer(turn, this.pendingRequestId);
         this.selection = null;
         this.renderSelection();
 
@@ -477,12 +718,21 @@ export default class extends BaseController {
 
             if (error instanceof Error && error.message === 'unknown_model') {
                 await this.loadModels();
+
+                if (turn !== this.turn) {
+                    return;
+                }
+
+                this.announce(this.modelsState === 'ready' ? this.messageOfModel(requestedModel) : this.labels.unavailable);
+
+                return;
             }
 
-            this.announce(error instanceof Error && error.message === 'unknown_model' ? this.messageOfModel() : this.messageFor(error));
+            this.announce(this.messageFor(error));
         } finally {
             if (turn === this.turn) {
                 this.pending = null;
+                this.pendingRequestId = '';
                 this.pendingMessage = null;
                 this.pendingText = '';
                 this.setWaiting(false);
@@ -492,9 +742,10 @@ export default class extends BaseController {
 
     /**
      * @param {number} turn
+     * @param {string} requestId
      * @returns {Promise<null|{reply: string, actions: Action[], warnings: string[]}>}
      */
-    async fetchAnswer(turn) {
+    async fetchAnswer(turn, requestId) {
         const pending = this.pending;
 
         if (pending === null) {
@@ -504,7 +755,7 @@ export default class extends BaseController {
         try {
             const response = await fetch(this.endpoint, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Request-Id': requestId },
                 body: JSON.stringify(this.body()),
                 signal: pending.signal,
             });
@@ -631,6 +882,7 @@ export default class extends BaseController {
     actionElement(action, message) {
         const card = document.createElement('div');
         card.className = 'flex flex-col gap-2 rounded-card border border-border bg-bg p-3';
+        card.tabIndex = -1;
         action.card = card;
         const title = document.createElement('p');
         title.className = 'm-0 font-bold';
@@ -753,27 +1005,47 @@ export default class extends BaseController {
         }
 
         const undoValue = current;
+        // On the drawer the field stays behind it, so the focus stays on the
+        // card the editor just used until they close the panel.
+        const focus = !this.drawer();
 
         if (action.kind === 'content') {
-            if (!applyContent(form, action.value, action.field)) {
+            if (!applyContent(form, action.value, action.field, focus)) {
                 this.announce(this.labels.invalid);
 
                 return;
             }
 
             this.markApplied(action, undoValue);
+            this.afterApply(action, focus);
             this.announce(this.labels.appliedContent);
             return;
         }
 
-        if (!applyField(form, action)) {
+        if (!applyField(form, action, focus)) {
             this.announce(this.labels.invalid);
 
             return;
         }
 
         this.markApplied(action, undoValue);
+        this.afterApply(action, focus);
         this.announce(this.labels.appliedField);
+    }
+
+    /** @returns {boolean} */
+    drawer() {
+        return window.matchMedia?.('(min-width: 1280px)').matches !== true;
+    }
+
+    /**
+     * @param {Action} action
+     * @param {boolean} focused whether the field took the focus
+     */
+    afterApply(action, focused) {
+        if (!focused) {
+            action.card?.focus();
+        }
     }
 
     /**
@@ -830,15 +1102,18 @@ export default class extends BaseController {
             return;
         }
 
+        const focus = !this.drawer();
         const applied = action.kind === 'content'
-            ? applyContent(form, action.undoValue, action.field)
-            : applyField(form, { field: action.field, kind: 'field', label: action.label, reason: action.reason, value: action.undoValue });
+            ? applyContent(form, action.undoValue, action.field, focus)
+            : applyField(form, { field: action.field, kind: 'field', label: action.label, reason: action.reason, value: action.undoValue }, focus);
 
         if (!applied) {
             this.announce(this.labels.invalid);
 
             return;
         }
+
+        this.afterApply(action, focus);
 
         action.applied = false;
         action.undoValue = undefined;
@@ -890,12 +1165,22 @@ export default class extends BaseController {
 
     /** @param {boolean} waiting */
     setWaiting(waiting) {
-        this.sendTarget.disabled = waiting;
+        this.waiting = waiting;
         this.stopTarget.hidden = !waiting;
+        this.syncComposer();
 
         if (waiting) {
             this.announce(this.labels.thinking);
         }
+    }
+
+    /**
+     * The send button is off while the panel thinks, and while there is no
+     * model to send to. A model list still on its way does not block a send:
+     * it waits for it.
+     */
+    syncComposer() {
+        this.sendTarget.disabled = this.waiting || (this.modelsState !== 'ready' && this.modelsState !== 'loading');
     }
 
     scrollToEnd() {
@@ -970,10 +1255,12 @@ export default class extends BaseController {
     }
 
     /**
-     * What to say when the provider no longer has the model the browser kept
-     * and the list has just been read again.
+     * What to say when the provider no longer has the model that was sent,
+     * once the list has been read again.
+     *
+     * @param {string} [model]
      */
-    messageOfModel() {
-        return this.model === '' ? this.labels.unavailable : this.labels.modelChanged.replace('{model}', this.model);
+    messageOfModel(model = this.model) {
+        return model === '' ? this.labels.unavailable : this.labels.modelChanged.replace('{model}', model);
     }
 }

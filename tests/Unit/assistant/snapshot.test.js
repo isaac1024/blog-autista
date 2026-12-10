@@ -64,6 +64,37 @@ test('reads the biography of an author', async () => {
     assert.equal(read.contents.bio?.includes('Escribo sobre autismo.'), true);
 });
 
+test('leaves out what is not a field of the resource and keeps what the form posts', async () => {
+    const page = await mount(`
+        <form id="mixed-form">
+            <input name="_token" value="secret">
+            <input value="no name">
+            <input name="tags[]" value="tag-1">
+            <input name="file" type="file">
+            <input name="submit" type="submit" value="Send">
+            <input name="hidden" type="hidden" value="secret">
+            <input name="checkbox" type="checkbox" value="yes">
+            <input name="radio" type="radio" value="yes">
+            <input name="number" type="number" value="3">
+            <textarea name="textarea">Text</textarea>
+            <select name="select">
+                <option value="a">A</option>
+                <option value="b" selected>B</option>
+            </select>
+            <div data-controller="rich-text-editor">
+                <input type="hidden" name="content" data-rich-text-editor-target="input" value='{"type":"doc"}'>
+            </div>
+        </form>
+    `, {});
+    const form = page.document.getElementById('mixed-form');
+
+    assert.deepEqual(snapshot(/** @type {HTMLFormElement} */ (form)), {
+        fields: { number: '3', textarea: 'Text', select: 'B' },
+        tags: ['tag-1'],
+        contents: { content: '{"type":"doc"}' },
+    });
+});
+
 test('reads the title, the summary, the address and the language of an external resource', async () => {
     const page = await mount(externalForm(), {});
     const form = page.document.getElementById('external-form');

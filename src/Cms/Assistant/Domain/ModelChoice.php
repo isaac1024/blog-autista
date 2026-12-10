@@ -10,6 +10,9 @@ namespace Cms\Assistant\Domain;
  */
 final readonly class ModelChoice
 {
+    public const string COMPLETION = 'completion';
+    public const string TOOLS = 'tools';
+    public const string THINKING = 'thinking';
     public const string VISION = 'vision';
 
     /** @param list<string> $capabilities */
@@ -17,6 +20,25 @@ final readonly class ModelChoice
         public string $name,
         public array $capabilities,
     ) {}
+
+    /**
+     * Whether the model answers a conversation. An empty list means Ollama
+     * could not describe it, so it is given the benefit of the doubt.
+     */
+    public function completes(): bool
+    {
+        return [] === $this->capabilities || \in_array(self::COMPLETION, $this->capabilities, true);
+    }
+
+    public function callsTools(): bool
+    {
+        return \in_array(self::TOOLS, $this->capabilities, true);
+    }
+
+    public function thinks(): bool
+    {
+        return \in_array(self::THINKING, $this->capabilities, true);
+    }
 
     public function seesImages(): bool
     {

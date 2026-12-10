@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Cms\Tests\Assistant\Infrastructure\Model;
 
+use Cms\Assistant\Domain\AssistantCancelled;
+use Cms\Assistant\Domain\Cancellation;
 use Cms\Assistant\Domain\ModelChoice;
 use Cms\Assistant\Domain\Reasoning;
 use Cms\Assistant\Infrastructure\Model\ActionExtractor;
@@ -53,6 +55,21 @@ final class PromptedChatModelTest extends TestCase
         $model->reply(ConversationMother::image(), new ModelChoice('gpt-oss:20b', ['completion', 'tools']));
 
         self::assertSame('gpt-oss:20b', $text->model);
+        self::assertNull($text->image);
+    }
+
+    public function testItSaysWhenTheImageOfTheResourceCouldNotBeAttached(): void
+    {
+        $text = new RecordingTextModel();
+        $model = new PromptedChatModel(
+            $text,
+            new PromptBuilder(new RecordingSystemPrompt(), new FixedBlogContext(), new FixedResourceImage(null), new ContentOutline()),
+            new ActionExtractor(),
+        );
+
+        $answer = $model->reply(ConversationMother::image(), new ModelChoice('glm-5.4', ['completion', 'tools', 'vision']));
+
+        self::assertTrue($answer->imageMissing);
         self::assertNull($text->image);
     }
 
@@ -132,6 +149,44 @@ final class PromptedChatModelTest extends TestCase
         self::assertSame('He revisado la imagen.', $answer->text);
         self::assertSame('Blog: blog autista', $text->system);
         self::assertNull($text->image);
+    }
+
+    public function testItDoesNotAskTheModelWhenTheEditorAlreadyStopped(): void
+    {
+        $text = new RecordingTextModel();
+        $model = new PromptedChatModel(
+            $text,
+            new PromptBuilder(new RecordingSystemPrompt(), new FixedBlogContext(), new FixedResourceImage(null), new ContentOutline()),
+            new ActionExtractor(),
+        );
+
+        $this->expectException(AssistantCancelled::class);
+        $model->reply(ConversationMother::general(), self::choice(), cancellation: Cancellation::while(static fn (): bool => true));
+    }
+
+    public function testItDoesNotRepairWhenTheEditorStopsAfterTheFirstAnswer(): void
+    {
+        $text = new RecordingTextModel();
+        $text->replies = [
+            json_encode(['reply' => 'Te dejo dos opciones.', 'actions' => []], \JSON_THROW_ON_ERROR),
+            json_encode(['reply' => 'No debería llegar.', 'actions' => []], \JSON_THROW_ON_ERROR),
+        ];
+        $model = new PromptedChatModel(
+            $text,
+            new PromptBuilder(new RecordingSystemPrompt(), new FixedBlogContext(), new FixedResourceImage(null), new ContentOutline()),
+            new ActionExtractor(),
+        );
+        $checks = 0;
+
+        $this->expectException(AssistantCancelled::class);
+
+        try {
+            $model->reply(ConversationMother::general(), self::choice(), cancellation: Cancellation::while(static function () use (&$checks): bool {
+                return ++$checks > 1;
+            }));
+        } finally {
+            self::assertSame(1, $text->calls);
+        }
     }
 
     private static function choice(): ModelChoice

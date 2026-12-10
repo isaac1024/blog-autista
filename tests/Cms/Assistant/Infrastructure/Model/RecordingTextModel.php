@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms\Tests\Assistant\Infrastructure\Model;
 
 use Cms\Assistant\Domain\ChatMessage;
+use Cms\Assistant\Domain\ModelChoice;
 use Cms\Assistant\Domain\Reasoning;
 use Cms\Assistant\Infrastructure\Model\TextModel;
 
@@ -27,12 +28,15 @@ final class RecordingTextModel implements TextModel
     /** @var list<string> */
     public array $replies = [];
 
+    public int $calls = 0;
+
     #[\Override]
-    public function reply(string $systemPrompt, array $messages, string $model, ?string $imagePath = null, Reasoning $reasoning = Reasoning::Off): string
+    public function reply(string $systemPrompt, array $messages, ModelChoice $model, ?string $imagePath = null, Reasoning $reasoning = Reasoning::Off): string
     {
+        ++$this->calls;
         $this->system = $systemPrompt;
         $this->messages = $messages;
-        $this->model = $model;
+        $this->model = $model->name;
         $this->image = $imagePath;
         $this->reasoning = $reasoning;
 

@@ -19,6 +19,15 @@ test('writes the value of an action in its field and tells the form', async () =
     assert.equal(page.document.activeElement === field, true);
 });
 
+test('leaves the field unfocused when the panel asks it to', async () => {
+    const page = await mount(postForm(), {});
+    const form = /** @type {HTMLFormElement} */ (page.document.getElementById('post-form'));
+    const field = form.elements.namedItem('title');
+
+    assert.equal(applyField(form, { field: 'title', kind: 'field', label: 'Option', value: 'Otro título' }, false), true);
+    assert.equal(page.document.activeElement === field, false);
+});
+
 test('refuses a field the form does not hold', async () => {
     const page = await mount(postForm(), {});
     const form = /** @type {HTMLFormElement} */ (page.document.getElementById('post-form'));
@@ -33,11 +42,38 @@ test('asks the editor of the field to replace its document', async () => {
     assert.equal(editor instanceof page.window.HTMLElement, true);
     let sent = '';
     editor?.addEventListener('rich-text:set-content', (event) => {
-        sent = /** @type {CustomEvent<{content: string}>} */ (event).detail.content;
+        const detail = /** @type {CustomEvent<{content: string, applied: (result: boolean) => void}>} */ (event).detail;
+        sent = detail.content;
+        detail.applied(true);
     });
 
     assert.equal(applyContent(form, '{"type":"doc","content":[]}', 'content'), true);
     assert.equal(sent, '{"type":"doc","content":[]}');
+});
+
+test('sends the request to the form and leaves the focus alone when asked to', async () => {
+    const page = await mount(postForm(), {});
+    const form = /** @type {HTMLFormElement} */ (page.document.getElementById('post-form'));
+    let focus = true;
+
+    form.addEventListener('rich-text:set-content', (event) => {
+        const detail = /** @type {CustomEvent<{focus: boolean, applied: (result: boolean) => void}>} */ (event).detail;
+        focus = detail.focus;
+        detail.applied(true);
+    });
+
+    assert.equal(applyContent(form, '{"type":"doc","content":[]}', 'content', false), true);
+    assert.equal(focus, false);
+});
+
+test('refuses to say the text changed when its editor does not confirm it', async () => {
+    const page = await mount(postForm(), {});
+    const form = /** @type {HTMLFormElement} */ (page.document.getElementById('post-form'));
+    const editor = page.document.querySelector('[data-controller~="rich-text-editor"]');
+    assert.equal(editor instanceof page.window.HTMLElement, true);
+    editor?.addEventListener('rich-text:set-content', () => {});
+
+    assert.equal(applyContent(form, '{"type":"doc","content":[]}', 'content'), false);
 });
 
 test('asks the caption editor of an image, not another rich text', async () => {
@@ -46,7 +82,9 @@ test('asks the caption editor of an image, not another rich text', async () => {
     const editor = page.document.querySelector('[data-controller~="rich-text-editor"]');
     let sent = '';
     editor?.addEventListener('rich-text:set-content', (event) => {
-        sent = /** @type {CustomEvent<{content: string}>} */ (event).detail.content;
+        const detail = /** @type {CustomEvent<{content: string, applied: (result: boolean) => void}>} */ (event).detail;
+        sent = detail.content;
+        detail.applied(true);
     });
 
     assert.equal(applyContent(form, '{"type":"doc","content":[]}', 'caption'), true);

@@ -74,6 +74,7 @@ cms:
         title: 'Asistente editorial'
         close: 'Cerrar el asistente'
         new_chat: 'Nueva conversación'
+        confirm_new_chat: '¿Empezar una conversación nueva? Se borrará la actual.'
         resize: 'Cambiar el ancho del asistente'
         context:
             post: 'Sobre este post'
@@ -97,7 +98,7 @@ cms:
         model: 'Modelo'
         model_tools: 'Herramientas'
         model_vision: 'Ve imágenes'
-        model_changed: 'El modelo guardado ya no está disponible; se ha pasado a {model}.'
+        model_changed: 'El modelo {model} ya no está disponible; se ha elegido otro.'
         invalid: 'La petición no se ha podido leer.'
         session: 'La sesión ha caducado. Recarga la página y vuelve a entrar.'
         applied_field: 'Campo actualizado. Guárdalo cuando quieras.'
@@ -128,6 +129,7 @@ cms:
             reason: 'El modelo no ha explicado por qué conviene algún cambio, así que se ha descartado.'
             selection: 'El modelo ha propuesto cambios fuera de los párrafos seleccionados; se han descartado.'
             no_vision: 'El modelo no ve imágenes: la respuesta no ha mirado la imagen.'
+            image: 'No se ha podido adjuntar la imagen: la respuesta solo ha leído los textos.'
         field:
             title: 'Título'
             slug: 'Slug'

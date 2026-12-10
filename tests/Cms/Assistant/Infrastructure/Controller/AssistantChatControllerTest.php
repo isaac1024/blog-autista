@@ -9,6 +9,7 @@ use Cms\Assistant\Domain\ChatMessage;
 use Cms\Assistant\Domain\ChatModel;
 use Cms\Assistant\Domain\ChatRole;
 use Cms\Assistant\Domain\Reasoning;
+use Cms\Assistant\Infrastructure\Cancellation\AssistantCancellation;
 use Cms\Assistant\Infrastructure\Model\ActionExtractor;
 use Cms\Assistant\Infrastructure\Model\AvailableModels;
 use Cms\Tests\Assistant\Domain\RecordingChatModel;
@@ -26,6 +27,54 @@ final class AssistantChatControllerTest extends CmsWebTestCase
 {
     private const string HOST = 'http://cms.blogautista.localhost';
 
+    private const string REQUEST_ID = '6f9619ff-8b86-4d01-b42d-00cf4fc964ff';
+
+    public function testItAcceptsACancellationOfARequest(): void
+    {
+        $client = self::createAuthenticatedClient();
+        $token = $this->csrfToken($client, 'cms_assistant_cancel');
+
+        $client->request(
+            'POST',
+            self::HOST.'/assistant/cancel',
+            server: ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json'],
+            content: json_encode(['_token' => $token, 'requestId' => self::REQUEST_ID], \JSON_THROW_ON_ERROR),
+        );
+
+        self::assertResponseStatusCodeSame(204);
+        self::assertStringContainsString('no-store', (string) $client->getResponse()->headers->get('Cache-Control'));
+        self::assertTrue(self::getContainer()->get(AssistantCancellation::class)->watch(self::REQUEST_ID)->requested());
+    }
+
+    public function testItDoesNotCallTheModelForARequestStoppedBeforeItStarts(): void
+    {
+        $client = self::createAuthenticatedClient();
+        $model = self::model('No debería llegar.');
+        self::getContainer()->set(ChatModel::class, $model);
+        self::getContainer()->set(AvailableModels::class, self::catalog());
+        self::getContainer()->get(AssistantCancellation::class)->cancel(self::REQUEST_ID);
+
+        $this->chat($client, $this->payload($this->csrfToken($client, 'cms_assistant_chat'), 'Hola.'), self::REQUEST_ID);
+
+        self::assertResponseStatusCodeSame(204);
+        self::assertNull($model->conversation);
+    }
+
+    public function testItRefusesACancellationWithoutAWellFormedRequest(): void
+    {
+        $client = self::createAuthenticatedClient();
+        $token = $this->csrfToken($client, 'cms_assistant_cancel');
+
+        $client->request(
+            'POST',
+            self::HOST.'/assistant/cancel',
+            server: ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json'],
+            content: json_encode(['_token' => $token, 'requestId' => 'not-a-request'], \JSON_THROW_ON_ERROR),
+        );
+
+        self::assertResponseStatusCodeSame(422);
+    }
+
     public function testItRedirectsAnonymousVisitorsToTheLoginForm(): void
     {
         $client = self::createClient();
@@ -33,6 +82,37 @@ final class AssistantChatControllerTest extends CmsWebTestCase
         $this->chat($client, ['messages' => [['role' => 'user', 'content' => 'Hola.']]]);
 
         self::assertResponseRedirects(self::HOST.'/login');
+    }
+
+    public function testItRedirectsAnonymousVisitorsFromTheCatalogue(): void
+    {
+        $client = self::createClient();
+
+        $client->request('GET', self::HOST.'/assistant/models', server: ['HTTP_ACCEPT' => 'application/json']);
+
+        self::assertResponseRedirects(self::HOST.'/login');
+    }
+
+    public function testTheAnswerIsNotStored(): void
+    {
+        $client = self::createAuthenticatedClient();
+        self::getContainer()->set(ChatModel::class, self::model('Hola.'));
+        self::getContainer()->set(AvailableModels::class, self::catalog());
+        $this->chat($client, $this->payload($this->csrfToken($client, 'cms_assistant_chat'), 'Hola.'));
+
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('no-store', (string) $client->getResponse()->headers->get('Cache-Control'));
+    }
+
+    public function testTheCatalogueIsNotStored(): void
+    {
+        $client = self::createAuthenticatedClient();
+        self::getContainer()->set(AvailableModels::class, self::catalog());
+
+        $client->request('GET', self::HOST.'/assistant/models', server: ['HTTP_ACCEPT' => 'application/json']);
+
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('no-store', (string) $client->getResponse()->headers->get('Cache-Control'));
     }
 
     public function testItRefusesARequestWithoutTheCsrfToken(): void
@@ -383,6 +463,7 @@ final class AssistantChatControllerTest extends CmsWebTestCase
         $this->chat($client, $payload);
 
         self::assertResponseStatusCodeSame(429);
+        self::assertSame(['error' => 'rate_limited'], $this->answer($client));
     }
 
     private static function model(string $reply): RecordingChatModel
@@ -403,12 +484,18 @@ final class AssistantChatControllerTest extends CmsWebTestCase
     /**
      * @param array<string, mixed> $payload
      */
-    private function chat(KernelBrowser $client, array $payload): void
+    private function chat(KernelBrowser $client, array $payload, ?string $requestId = null): void
     {
+        $server = ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json'];
+
+        if (null !== $requestId) {
+            $server['HTTP_X_REQUEST_ID'] = $requestId;
+        }
+
         $client->request(
             'POST',
             self::HOST.'/assistant/chat',
-            server: ['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json'],
+            server: $server,
             content: json_encode($payload, \JSON_THROW_ON_ERROR),
         );
     }

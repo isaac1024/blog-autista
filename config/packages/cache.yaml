@@ -31,6 +31,9 @@ framework:
             # hour so a message costs the chat alone.
             cms.assistant_models.cache:
                 adapter: cache.adapter.redis
+            # The requests of the assistant the editor stopped waiting for.
+            cms.assistant_cancel.cache:
+                adapter: cache.adapter.redis
 
 when@test:
     services:
@@ -67,4 +70,6 @@ when@test:
                 cms.assistant_limiter.cache:
                     adapter: web.test.cache.adapter.memory
                 cms.assistant_models.cache:
+                    adapter: web.test.cache.adapter.memory
+                cms.assistant_cancel.cache:
                     adapter: web.test.cache.adapter.memory

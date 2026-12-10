@@ -8,6 +8,7 @@ use Cms\Assistant\Domain\ModelChoice;
 use Cms\Assistant\Infrastructure\Model\AvailableModels;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Cache\Exception\CacheException;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Contracts\Cache\CacheInterface;
@@ -36,7 +37,7 @@ final class AvailableModelsTest extends TestCase
             return new MockResponse(json_encode(match (true) {
                 str_ends_with($url, '/api/tags') => ['models' => [['name' => OllamaCatalog::SEES_IMAGES], ['name' => 'an-embedding'], ['name' => OllamaCatalog::BLIND], ['model' => 'without a name']]],
                 OllamaCatalog::SEES_IMAGES === $shown => ['capabilities' => ['completion', 'tools', 'vision']],
-                'an-embedding' === $shown => ['capabilities' => 'completion'],
+                'an-embedding' === $shown => ['capabilities' => ['embedding']],
                 // Ollama answers something that is not a capability in the middle.
                 default => ['capabilities' => ['completion', 7, 'tools']],
             }, \JSON_THROW_ON_ERROR));
@@ -44,13 +45,12 @@ final class AvailableModelsTest extends TestCase
         $models = new AvailableModels($http, 'https://ollama.com/', self::KEY, new ArrayAdapter());
 
         self::assertEquals([
-            new ModelChoice('an-embedding', []),
             new ModelChoice(OllamaCatalog::SEES_IMAGES, ['completion', 'tools', 'vision']),
             new ModelChoice(OllamaCatalog::BLIND, ['completion', 'tools']),
         ], $models->all());
         self::assertEquals(new ModelChoice(OllamaCatalog::BLIND, ['completion', 'tools']), $models->find(OllamaCatalog::BLIND));
-        self::assertNull($models->find('gpt-oss:120b'));
-        self::assertEquals(new ModelChoice('an-embedding', []), $models->first());
+        self::assertNull($models->find('an-embedding'));
+        self::assertEquals(new ModelChoice(OllamaCatalog::SEES_IMAGES, ['completion', 'tools', 'vision']), $models->first());
 
         self::assertSame([
             ['GET', 'https://ollama.com/api/tags', true, null],
@@ -108,6 +108,14 @@ final class AvailableModelsTest extends TestCase
         self::assertSame([], $models->all());
 
         self::assertSame(2, $calls);
+    }
+
+    public function testItSaysNothingWhenTheCacheFails(): void
+    {
+        $cache = self::createStub(CacheInterface::class);
+        $cache->method('get')->willThrowException(new CacheException('Cache unavailable.'));
+
+        self::assertSame([], new AvailableModels(self::createStub(HttpClientInterface::class), 'https://ollama.com', self::KEY, $cache)->all());
     }
 
     public function testItAsksNothingWhenItIsNotConfigured(): void

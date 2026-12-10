@@ -33,7 +33,7 @@ final readonly class ContentEditor
         $map->ensureAllSeen();
         $result = self::document($edited);
 
-        return new ContentRevision($result, new ContentPreview()->changes($content, $result, $edits));
+        return new ContentRevision($result, new ContentPreview()->changes($content, $result, $edits, $map->formatLoss()));
     }
 
     /**

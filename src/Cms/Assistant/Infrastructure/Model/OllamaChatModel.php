@@ -7,6 +7,7 @@ namespace Cms\Assistant\Infrastructure\Model;
 use Cms\Assistant\Application\AssistantUnavailable;
 use Cms\Assistant\Domain\ChatMessage;
 use Cms\Assistant\Domain\ChatRole;
+use Cms\Assistant\Domain\ModelChoice;
 use Cms\Assistant\Domain\Reasoning;
 use Symfony\AI\Platform\Bridge\Ollama\Factory as OllamaFactory;
 use Symfony\AI\Platform\Bridge\Ollama\Ollama;
@@ -30,11 +31,12 @@ final readonly class OllamaChatModel implements TextModel
 {
     /**
      * How long a request may wait for the model, and how long it may take in
-     * all, as a long review takes a while.
+     * all. PromptedChatModel may make a second call to repair the answer, so
+     * two calls may outlast the 240 seconds the server allows.
      */
-    private const float TIMEOUT = 120.0;
+    public const float TIMEOUT = 120.0;
 
-    private const float MAX_DURATION = 180.0;
+    public const float MAX_DURATION = 135.0;
 
     public function __construct(
         private HttpClientInterface $httpClient,
@@ -48,23 +50,37 @@ final readonly class OllamaChatModel implements TextModel
      * @param null|string $imagePath the file of the image being edited, when the model sees images
      */
     #[\Override]
-    public function reply(string $systemPrompt, array $messages, string $model, ?string $imagePath = null, Reasoning $reasoning = Reasoning::Off): string
+    public function reply(string $systemPrompt, array $messages, ModelChoice $model, ?string $imagePath = null, Reasoning $reasoning = Reasoning::Off): string
     {
-        if ('' === trim($this->host) || '' === trim($this->apiKey) || '' === trim($model)) {
+        if ('' === trim($this->host) || '' === trim($this->apiKey) || '' === trim($model->name)) {
             throw AssistantUnavailable::notConfigured();
         }
 
         $seesImage = null !== $imagePath;
+        $options = ['temperature' => 0.4];
+
+        if ($model->thinks()) {
+            $options['think'] = $reasoning->isOn();
+        }
+
+        if ($model->callsTools()) {
+            $options['tools'] = [ProposeActions::tool()];
+        } else {
+            // A model without tool calling still returns the same object. The
+            // Ollama bridge reads the schema of this response_format and sends
+            // it as the format; the server validates it either way.
+            $options['response_format'] = [
+                'json_schema' => [
+                    'schema' => ProposeActions::schema(),
+                ],
+            ];
+        }
 
         try {
             $result = $this->platform()->invoke(
-                new Ollama($model, self::capabilities($seesImage)),
+                new Ollama($model->name, self::capabilities($seesImage, $model)),
                 self::conversation($systemPrompt, $messages, $imagePath),
-                [
-                    'temperature' => 0.4,
-                    'think' => $reasoning->isOn(),
-                    'tools' => [ProposeActions::tool()],
-                ],
+                $options,
             );
 
             return self::answer($result);
@@ -85,13 +101,22 @@ final readonly class OllamaChatModel implements TextModel
     /**
      * @return list<Capability>
      */
-    private static function capabilities(bool $seesImage): array
+    private static function capabilities(bool $seesImage, ModelChoice $model): array
     {
         $capabilities = [
             Capability::INPUT_MESSAGES,
             Capability::OUTPUT_TEXT,
-            Capability::TOOL_CALLING,
         ];
+
+        if ($model->callsTools()) {
+            $capabilities[] = Capability::TOOL_CALLING;
+        } else {
+            $capabilities[] = Capability::OUTPUT_STRUCTURED;
+        }
+
+        if ($model->thinks()) {
+            $capabilities[] = Capability::THINKING;
+        }
 
         if ($seesImage) {
             $capabilities[] = Capability::INPUT_IMAGE;
@@ -138,12 +163,60 @@ final readonly class OllamaChatModel implements TextModel
             return $result->asText();
         }
 
+        $answers = self::proposals($content);
+
+        if ([] === $answers) {
+            return $result->asText();
+        }
+
+        return 1 === \count($answers)
+            ? json_encode($answers[0], \JSON_THROW_ON_ERROR)
+            : self::combined($answers);
+    }
+
+    /**
+     * @return list<array<array-key, mixed>>
+     */
+    private static function proposals(ToolCallResult $content): array
+    {
+        $answers = [];
+
         foreach ($content->getContent() as $call) {
             if ('propose_actions' === $call->getName()) {
-                return json_encode($call->getArguments(), \JSON_THROW_ON_ERROR);
+                $answers[] = $call->getArguments();
             }
         }
 
-        return $result->asText();
+        return $answers;
+    }
+
+    /**
+     * A provider may split the answer over several calls. All their actions
+     * are kept, and the server removes repeated ones.
+     *
+     * @param list<array<array-key, mixed>> $answers
+     */
+    private static function combined(array $answers): string
+    {
+        $reply = '';
+        $actions = [];
+
+        foreach ($answers as $answer) {
+            if ('' === $reply && \is_string($answer['reply'] ?? null)) {
+                $reply = $answer['reply'];
+            }
+
+            $actionsOfCall = $answer['actions'] ?? null;
+
+            if (\is_array($actionsOfCall) && array_is_list($actionsOfCall)) {
+                array_push($actions, ...$actionsOfCall);
+            } else {
+                // A malformed call must still reach the reader as invalid, not
+                // disappear among the calls that were well formed.
+                $actions[] = null;
+            }
+        }
+
+        return json_encode(['reply' => $reply, 'actions' => $actions], \JSON_THROW_ON_ERROR);
     }
 }

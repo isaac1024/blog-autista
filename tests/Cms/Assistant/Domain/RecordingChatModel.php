@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Cms\Tests\Assistant\Domain;
 
+use Cms\Assistant\Domain\Cancellation;
 use Cms\Assistant\Domain\ChatModel;
 use Cms\Assistant\Domain\Conversation;
 use Cms\Assistant\Domain\ModelAnswer;
@@ -24,7 +25,7 @@ final class RecordingChatModel implements ChatModel
     public function __construct(private readonly ModelAnswer $answer) {}
 
     #[\Override]
-    public function reply(Conversation $conversation, ModelChoice $model, Reasoning $reasoning = Reasoning::Off): ModelAnswer
+    public function reply(Conversation $conversation, ModelChoice $model, Reasoning $reasoning = Reasoning::Off, ?Cancellation $cancellation = null): ModelAnswer
     {
         $this->conversation = $conversation;
         $this->choice = $model;

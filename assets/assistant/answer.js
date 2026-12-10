@@ -76,13 +76,18 @@ const warningsOf = (value) => Array.isArray(value)
  * @returns {null|{reply: string, actions: Action[], warnings: string[]}}
  */
 export const answerOf = (value) => {
-    if (!isRecord(value)) {
+    if (!isRecord(value)
+        || typeof value.reply !== 'string'
+        || !Array.isArray(value.actions)
+        || !value.actions.every(isAction)
+        || !Array.isArray(value.warnings)
+        || !value.warnings.every((warning) => typeof warning === 'string')) {
         return null;
     }
 
     return {
-        reply: typeof value.reply === 'string' ? value.reply.trim() : '',
-        actions: Array.isArray(value.actions) ? value.actions.filter(isAction).map(actionOf) : [],
+        reply: value.reply.trim(),
+        actions: value.actions.map(actionOf),
         warnings: warningsOf(value.warnings),
     };
 };

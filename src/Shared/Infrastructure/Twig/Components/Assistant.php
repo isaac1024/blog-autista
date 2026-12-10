@@ -35,6 +35,9 @@ final class Assistant
 
     public string $csrfToken = '';
 
+    /** The token of the route that marks a request as stopped. */
+    public string $cancelToken = '';
+
     /**
      * The resource being edited, as "post:<id>", null for the chat of the
      * whole blog.
@@ -58,6 +61,9 @@ final class Assistant
 
     /** The endpoint that tells which models the provider offers. */
     public string $modelsEndpoint = '';
+
+    /** The endpoint that tells the server the editor stopped waiting. */
+    public string $cancelEndpoint = '';
 
     public function __construct(private readonly TranslatorInterface $translator) {}
 
@@ -116,6 +122,7 @@ final class Assistant
             'unavailable' => $this->translator->trans('cms.assistant.unavailable'),
             'rateLimited' => $this->translator->trans('cms.assistant.rate_limited'),
             'modelChanged' => $this->translator->trans('cms.assistant.model_changed'),
+            'confirmNewChat' => $this->translator->trans('cms.assistant.confirm_new_chat'),
             'modelTraits' => array_map($this->translator->trans(...), self::TRAITS),
             'modelIcons' => self::ICONS,
             'invalid' => $this->translator->trans('cms.assistant.invalid'),
@@ -148,6 +155,7 @@ final class Assistant
                 'reason' => $this->translator->trans('cms.assistant.warnings.reason'),
                 'selection' => $this->translator->trans('cms.assistant.warnings.selection'),
                 'no_vision' => $this->translator->trans('cms.assistant.warnings.no_vision'),
+                'image' => $this->translator->trans('cms.assistant.warnings.image'),
             ],
             'title' => $this->translator->trans('cms.assistant.field.title'),
             'slug' => $this->translator->trans('cms.assistant.field.slug'),

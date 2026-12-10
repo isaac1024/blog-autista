@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Cms\Assistant\Infrastructure\Model;
 
 use Cms\Assistant\Domain\ChatMessage;
+use Cms\Assistant\Domain\ModelChoice;
 use Cms\Assistant\Domain\Reasoning;
 
 /**
@@ -18,5 +19,5 @@ interface TextModel
      * @param null|string       $imagePath the file of the image being edited, when there is one
      * @param Reasoning         $reasoning whether the model may reason before answering
      */
-    public function reply(string $systemPrompt, array $messages, string $model, ?string $imagePath = null, Reasoning $reasoning = Reasoning::Off): string;
+    public function reply(string $systemPrompt, array $messages, ModelChoice $model, ?string $imagePath = null, Reasoning $reasoning = Reasoning::Off): string;
 }

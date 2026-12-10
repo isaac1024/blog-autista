@@ -64,11 +64,25 @@ test('asks the endpoint for its models', async () => {
     assert.deepEqual(asked, [['/assistant/models', { headers: { Accept: 'application/json' } }]]);
 });
 
-test('offers nothing when the endpoint does not answer a list', async () => {
-    assert.deepEqual(await modelsFrom('/assistant/models', async () => answered({ error: 'unavailable' }, { ok: false })), []);
-    assert.deepEqual(await modelsFrom('/assistant/models', async () => answered([{ name: 'glm-5.4' }], { ok: false })), []);
-    assert.deepEqual(await modelsFrom('/assistant/models', async () => answered([{ name: 'glm-5.4' }], { type: 'text/html' })), []);
-    assert.deepEqual(await modelsFrom('/assistant/models', async () => { throw new TypeError('Failed to fetch'); }), []);
+test('answers null when the endpoint does not answer a list', async () => {
+    assert.equal(await modelsFrom('/assistant/models', async () => answered({ error: 'unavailable' }, { ok: false })), null);
+    assert.equal(await modelsFrom('/assistant/models', async () => answered([{ name: 'glm-5.4' }], { ok: false })), null);
+    assert.equal(await modelsFrom('/assistant/models', async () => answered([{ name: 'glm-5.4' }], { type: 'text/html' })), null);
+    assert.equal(await modelsFrom('/assistant/models', async () => { throw new TypeError('Failed to fetch'); }), null);
+});
+
+test('binds the request to the signal of its owner', async () => {
+    const controller = new AbortController();
+    /** @type {RequestInit|undefined} */
+    let sent;
+
+    await modelsFrom('/assistant/models', async (url, options) => {
+        sent = options;
+
+        return answered([]);
+    }, controller.signal);
+
+    assert.equal(sent.signal, controller.signal);
 });
 
 test('keeps the model apart from the width and the conversations', () => {

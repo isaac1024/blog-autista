@@ -168,6 +168,8 @@
             endpoint="{{ path('cms_assistant_chat') }}"
             csrfToken="{{ csrf_token('cms_assistant_chat') }}"
             modelsEndpoint="{{ path('cms_assistant_models') }}"
+            cancelEndpoint="{{ path('cms_assistant_cancel') }}"
+            cancelToken="{{ csrf_token('cms_assistant_cancel') }}"
             resource="{{ assistantKind is null ? null : assistantKind ~ ':' ~ app.request.attributes.get('id') }}"
             formId="{{ assistantForm }}"
             context="{{ 'cms.assistant.context.' ~ (assistantKind ?? 'general') }}"

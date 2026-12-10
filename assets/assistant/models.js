@@ -68,22 +68,31 @@ export const chosenModel = (models, kept) => {
 export const refusesModel = (data) => typeof data === 'object' && data !== null && 'error' in data && data.error === 'unknown_model';
 
 /**
- * Asks the endpoint for its models. Nothing when it cannot answer.
+ * Asks the endpoint for its models. Null when it cannot answer, which is not
+ * the same as an answer with no models.
  *
  * @param {string} endpoint
  * @param {typeof fetch} [fetcher]
- * @returns {Promise<Model[]>}
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<Model[]|null>}
  */
-export const modelsFrom = async (endpoint, fetcher = fetch) => {
+export const modelsFrom = async (endpoint, fetcher = fetch, signal) => {
     try {
-        const response = await fetcher(endpoint, { headers: { Accept: 'application/json' } });
+        /** @type {RequestInit} */
+        const options = { headers: { Accept: 'application/json' } };
+
+        if (undefined !== signal) {
+            options.signal = signal;
+        }
+
+        const response = await fetcher(endpoint, options);
 
         if (!response.ok || !(response.headers.get('content-type') ?? '').includes('application/json')) {
-            return [];
+            return null;
         }
 
         return modelsOf(await response.json());
     } catch {
-        return [];
+        return null;
     }
 };

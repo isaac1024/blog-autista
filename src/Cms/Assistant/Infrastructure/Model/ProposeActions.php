@@ -34,48 +34,62 @@ final class ProposeActions
     }
 
     /**
+     * The same limits the server enforces. They stop a model from preparing
+     * an answer that would only be refused after it has been paid for.
+     *
      * @return array{
      *     type: 'object',
      *     properties: array<string, array{
      *         type: string,
      *         description: string,
+     *         minLength?: int,
+     *         maxLength?: int,
+     *         minimum?: int,
+     *         maxItems?: int,
      *         items?: array<string, mixed>,
      *         properties?: array<string, array<string, mixed>>,
      *         required?: list<string>,
-     *         additionalProperties?: bool
+     *         additionalProperties?: false
      *     }>,
      *     required: list<string>,
      *     additionalProperties: false
      * }
      */
-    private static function schema(): array
+    public static function schema(): array
     {
-        $text = static fn (string $description): array => ['type' => 'string', 'description' => $description];
+        $text = static fn (string $description, ?int $maxLength = null): array => [
+            'type' => 'string',
+            'description' => $description,
+            ...(null === $maxLength ? [] : ['maxLength' => $maxLength]),
+        ];
+        $reason = static fn (string $description): array => $text($description, 600) + ['minLength' => 1];
 
         return [
             'type' => 'object',
             'properties' => [
-                'reply' => $text('Lo que lee el editor, en español y sin Markdown.'),
+                'reply' => $text('Lo que lee el editor, en español y sin Markdown.', 20000),
                 'actions' => [
                     'type' => 'array',
                     'description' => 'Los cambios que el editor puede aplicar.',
+                    'maxItems' => 10,
                     'items' => [
                         'type' => 'object',
                         'properties' => [
-                            'field' => $text('El campo del formulario o del contenido que cambia.'),
-                            'label' => $text('Una etiqueta breve para la tarjeta del cambio.'),
-                            'reason' => $text('Por qué conviene este cambio, en una frase concreta.'),
-                            'value' => $text('El valor completo para un campo simple; vacío en una acción de contenido.'),
+                            'field' => $text('El campo del formulario o del contenido que cambia.', 120),
+                            'label' => $text('Una etiqueta breve para la tarjeta del cambio.', 120),
+                            'reason' => $reason('Por qué conviene este cambio, en una frase concreta.'),
+                            'value' => $text('El valor completo para un campo simple; vacío en una acción de contenido.', 20000),
                             'edits' => [
                                 'type' => 'array',
                                 'description' => 'Las ediciones de una acción de contenido; vacío en una acción de campo.',
+                                'maxItems' => 100,
                                 'items' => [
                                     'type' => 'object',
                                     'properties' => [
-                                        'text' => ['type' => 'integer', 'description' => 'El número del bloque editable.'],
-                                        'find' => $text('El fragmento exacto que se sustituye; vacío para reescribir el bloque.'),
-                                        'replace' => $text('El texto que queda en su lugar.'),
-                                        'reason' => $text('Por qué conviene esta edición, en una frase concreta.'),
+                                        'text' => ['type' => 'integer', 'minimum' => 0, 'description' => 'El número del bloque editable.'],
+                                        'find' => $text('El fragmento exacto que se sustituye; vacío para reescribir el bloque.', 10000),
+                                        'replace' => $text('El texto que queda en su lugar.', 20000),
+                                        'reason' => $reason('Por qué conviene esta edición, en una frase concreta.'),
                                     ],
                                     'required' => ['text', 'find', 'replace', 'reason'],
                                     'additionalProperties' => false,

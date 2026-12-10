@@ -15,14 +15,14 @@ final readonly class ContentPreview
 {
     /**
      * @param list<ContentEdit> $edits
+     * @param array<int, true>  $formatLoss the units whose correction drops marks, as applying them found it
      *
      * @return list<ContentChange>
      */
-    public function changes(RichText $before, RichText $after, array $edits): array
+    public function changes(RichText $before, RichText $after, array $edits, array $formatLoss): array
     {
         $textsBefore = self::texts($before);
         $textsAfter = self::texts($after);
-        $runs = self::runs($before);
         $changes = [];
 
         foreach (self::group($edits) as $text => $unitEdits) {
@@ -31,7 +31,7 @@ final readonly class ContentPreview
                 $textsBefore[$text] ?? '',
                 $textsAfter[$text] ?? '',
                 self::reasons($unitEdits),
-                self::losesFormatting($runs[$text] ?? [], $unitEdits),
+                isset($formatLoss[$text]),
             );
         }
 
@@ -50,20 +50,6 @@ final readonly class ContentPreview
         }
 
         return $texts;
-    }
-
-    /**
-     * @return array<int, list<array<array-key, mixed>>>
-     */
-    private static function runs(RichText $content): array
-    {
-        $runs = [];
-
-        foreach (ContentUnits::units($content->toArray()) as $unit) {
-            $runs[self::index($unit)] = self::unitRuns($unit);
-        }
-
-        return $runs;
     }
 
     /**
@@ -133,88 +119,5 @@ final readonly class ContentPreview
         $reasons = array_map(static fn (ContentEdit $edit): string => trim($edit->reason), $edits);
 
         return implode(' ', array_values(array_filter($reasons, static fn (string $reason): bool => '' !== $reason)));
-    }
-
-    /**
-     * A whole-unit rewrite replaces all its runs with one plain run. A
-     * fragment that starts and ends in runs with different marks also keeps
-     * only the marks of the run where it starts.
-     *
-     * @param list<array<array-key, mixed>> $runs
-     * @param list<ContentEdit>             $edits
-     */
-    private static function losesFormatting(array $runs, array $edits): bool
-    {
-        $formatted = [] !== array_filter(
-            $runs,
-            static fn (array $run): bool => [] !== array_diff_key($run, ['text' => true]),
-        );
-
-        foreach ($edits as $edit) {
-            if (null === $edit->find) {
-                if ($formatted || \count($runs) > 1) {
-                    return true;
-                }
-
-                continue;
-            }
-
-            if (self::crossesMarks($runs, $edit->find)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * @param list<array<array-key, mixed>> $runs
-     */
-    private static function crossesMarks(array $runs, string $find): bool
-    {
-        $text = self::plainText($runs);
-        $position = mb_strpos($text, $find);
-
-        if (false === $position) {
-            return false;
-        }
-
-        $end = $position + mb_strlen($find);
-        $offset = 0;
-        $first = null;
-        $last = null;
-
-        foreach ($runs as $run) {
-            $length = mb_strlen(\is_string($run['text'] ?? null) ? $run['text'] : '');
-            $runEnd = $offset + $length;
-
-            if ($runEnd > $position && null === $first) {
-                $first = $run;
-            }
-
-            if ($runEnd >= $end && $offset < $end) {
-                $last = $run;
-                break;
-            }
-
-            $offset = $runEnd;
-        }
-
-        if (null === $first || null === $last) {
-            return false;
-        }
-
-        return !self::sameFormat($first, $last);
-    }
-
-    /**
-     * @param array<array-key, mixed> $first
-     * @param array<array-key, mixed> $second
-     */
-    private static function sameFormat(array $first, array $second): bool
-    {
-        unset($first['text'], $second['text']);
-
-        return $first === $second;
     }
 }

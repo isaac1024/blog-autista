@@ -58,6 +58,31 @@ final class PromptFileTest extends TestCase
         self::assertStringContainsString('Texto alternativo: (ninguno)', $prompt);
     }
 
+    public function testItTellsTheModelWhichBlocksTheEditorSelected(): void
+    {
+        $resource = new ResourceSnapshot(
+            'post-1',
+            ResourceKind::Post,
+            ['title' => 'Un título'],
+            [],
+            ['content' => RichText::fromArray(RichTextMother::stored(RichTextMother::paragraph('La palabara rara')))],
+            ['content' => [0, 2]],
+        );
+
+        $prompt = new PromptFile(self::PATH)->for($resource, ['content' => '[0] Párrafo: «La palabara rara»'], 'Blog: blog autista');
+
+        self::assertStringContainsString('El editor ha seleccionado solo estos bloques: [0], [2]. No propongas cambios fuera de ellos.', $prompt);
+    }
+
+    public function testItRefusesAVoiceThatCannotBeRead(): void
+    {
+        $voice = __DIR__.'/no-such-voice.md';
+
+        self::expectExceptionObject(AssistantUnavailable::promptMissing($voice));
+
+        new PromptFile(self::PATH, $voice)->for(null, [], 'Blog: blog autista');
+    }
+
     public function testItAsksForTheBlogAloneInTheGeneralChat(): void
     {
         $prompt = new PromptFile(self::PATH)->for(null, [], 'Blog: blog autista');

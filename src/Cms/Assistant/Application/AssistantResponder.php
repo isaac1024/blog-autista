@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Cms\Assistant\Application;
 
+use Cms\Assistant\Domain\AssistantCancelled;
+use Cms\Assistant\Domain\Cancellation;
 use Cms\Assistant\Domain\ChatModel;
 use Cms\Assistant\Domain\Conversation;
 use Cms\Assistant\Domain\FieldRules;
@@ -39,9 +41,15 @@ final readonly class AssistantResponder
         $this->actions = new ActionReader();
     }
 
-    public function __invoke(ChatModel $model, ModelChoice $choice): AssistantResponse
+    public function __invoke(ChatModel $model, ModelChoice $choice, ?Cancellation $cancellation = null): AssistantResponse
     {
-        return $this->reply($model->reply($this->conversation, $choice, $this->reasoning), $this->conversation->resource, $choice);
+        try {
+            $response = $this->reply($model->reply($this->conversation, $choice, $this->reasoning, $cancellation), $this->conversation->resource, $choice);
+        } catch (AssistantCancelled) {
+            return AssistantResponse::cancelled();
+        }
+
+        return true === $cancellation?->requested() ? AssistantResponse::cancelled() : $response;
     }
 
     private function reply(ModelAnswer $output, ?ResourceSnapshot $resource, ModelChoice $choice): AssistantResponse
@@ -53,8 +61,12 @@ final readonly class AssistantResponder
             $warnings[] = AssistantWarning::NoVision;
         }
 
+        if ($output->imageMissing) {
+            $warnings[] = AssistantWarning::Image;
+        }
+
         if (null !== $contentAction && \in_array(AssistantWarning::Content, $warnings, true)) {
-            $warnings = array_values(array_filter($warnings, static fn (AssistantWarning $warning): bool => AssistantWarning::Content !== $warning));
+            $warnings = array_filter($warnings, static fn (AssistantWarning $warning): bool => AssistantWarning::Content !== $warning);
             $warnings[] = AssistantWarning::ContentPartial;
         }
 
@@ -71,14 +83,12 @@ final readonly class AssistantResponder
         $fieldActions = [];
         $contentAction = null;
         $invalid = $output->invalidActions;
-        $count = 0;
 
-        foreach ($output->actions as $raw) {
-            if (++$count > self::MAX_ACTIONS) {
-                $warnings[] = AssistantWarning::TooMany;
-                break;
-            }
+        if (\count($output->actions) > self::MAX_ACTIONS) {
+            $warnings[] = AssistantWarning::TooMany;
+        }
 
+        foreach (\array_slice($output->actions, 0, self::MAX_ACTIONS) as $raw) {
             if ($this->readAction($raw, $resource, $fieldActions, $contentAction, $warnings)) {
                 $invalid = true;
             }
@@ -107,23 +117,17 @@ final readonly class AssistantResponder
         }
 
         if (null === $resource) {
-            if (FieldRules::known($field)) {
-                $warnings[] = AssistantWarning::NoResource;
+            return $this->readWithoutResource($field, $warnings);
+        }
 
-                return false;
-            }
+        if ([] !== $resource->selection && !\array_key_exists($field, $resource->selection)) {
+            $warnings[] = AssistantWarning::Selection;
 
-            return true;
+            return false;
         }
 
         if ($resource->kind->isContentField($field)) {
-            if (null !== $contentAction) {
-                $warnings[] = AssistantWarning::OneContent;
-            } else {
-                $contentAction = $this->actions->content($raw, $field, $resource, $warnings);
-            }
-
-            return false;
+            return $this->readContentAction($raw, $field, $resource, $contentAction, $warnings);
         }
 
         if (!FieldRules::allows($resource->kind, $field)) {
@@ -132,7 +136,7 @@ final readonly class AssistantResponder
 
         $action = $this->actions->field($raw, $field, $resource, $warnings);
 
-        if (null !== $action) {
+        if (null !== $action && $action->previous !== $action->value && !$this->alreadyOffered($action, $fieldActions)) {
             $fieldActions[] = $action;
         }
 
@@ -141,6 +145,59 @@ final readonly class AssistantResponder
 
     /**
      * @param list<AssistantWarning> $warnings
+     */
+    private function readWithoutResource(string $field, array &$warnings): bool
+    {
+        if (FieldRules::known($field)) {
+            $warnings[] = AssistantWarning::NoResource;
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * @param array<array-key, mixed> $raw
+     * @param list<AssistantWarning>  $warnings
+     */
+    private function readContentAction(array $raw, string $field, ResourceSnapshot $resource, ?ContentAction &$contentAction, array &$warnings): bool
+    {
+        if (null !== $contentAction) {
+            $warnings[] = AssistantWarning::OneContent;
+
+            return false;
+        }
+
+        $action = $this->actions->content($raw, $field, $resource, $warnings);
+        $contentAction = $this->changedContent($action, $field, $resource) ? $action : null;
+
+        return false;
+    }
+
+    private function changedContent(?ContentAction $action, string $field, ResourceSnapshot $resource): bool
+    {
+        $original = $resource->contents[$field] ?? null;
+
+        return null !== $action && (null === $original || $action->content->toArray() !== $original->toArray());
+    }
+
+    /**
+     * @param list<FieldAction> $actions
+     */
+    private function alreadyOffered(FieldAction $action, array $actions): bool
+    {
+        foreach ($actions as $offered) {
+            if ($offered->field === $action->field && $offered->value === $action->value) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param array<array-key, AssistantWarning> $warnings
      *
      * @return list<AssistantWarning>
      */

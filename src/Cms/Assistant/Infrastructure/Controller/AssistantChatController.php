@@ -33,7 +33,7 @@ final class AssistantChatController extends AbstractController
         private readonly AvailableModels $models,
         private readonly ChatInputFactory $inputs,
         private readonly TiptapRichText $tiptapRichText,
-        private readonly AssistantRateLimit $rateLimit,
+        private readonly AssistantRequestGate $gate,
         private readonly LoggerInterface $logger,
     ) {}
 
@@ -43,10 +43,16 @@ final class AssistantChatController extends AbstractController
         #[MapRequestPayload(acceptFormat: 'json')]
         ChatPayload $payload,
         Request $request,
-    ): JsonResponse {
+    ): Response {
         $key = $this->getUser()?->getUserIdentifier() ?? $request->getClientIp() ?? 'anonymous';
+        $requestId = $request->headers->get('X-Request-Id');
+        $cancellation = $this->gate->watch($requestId);
 
-        if (!$this->rateLimit->accepts($key)) {
+        if ($cancellation->requested()) {
+            return $this->cancelled();
+        }
+
+        if (!$this->gate->accepts($key)) {
             return new JsonResponse(['error' => 'rate_limited'], Response::HTTP_TOO_MANY_REQUESTS);
         }
 
@@ -63,7 +69,11 @@ final class AssistantChatController extends AbstractController
         }
 
         try {
-            $reply = (new AssistantResponder($input->messages, $input->resource, $input->reasoning))($this->model, $choice);
+            $reply = (new AssistantResponder($input->messages, $input->resource, $input->reasoning))($this->model, $choice, $cancellation);
+
+            if ($reply->cancelled) {
+                return $this->cancelled();
+            }
         } catch (AssistantUnavailable $error) {
             $this->logger->warning('The assistant could not answer.', ['exception' => $error]);
 
@@ -94,6 +104,14 @@ final class AssistantChatController extends AbstractController
     private function unavailable(): JsonResponse
     {
         return new JsonResponse(['error' => 'unavailable'], Response::HTTP_SERVICE_UNAVAILABLE);
+    }
+
+    private function cancelled(): Response
+    {
+        $response = new Response(null, Response::HTTP_NO_CONTENT);
+        $response->headers->set('Cache-Control', 'no-store');
+
+        return $response;
     }
 
     private function response(AssistantResponse $reply, ModelChoice $choice): JsonResponse

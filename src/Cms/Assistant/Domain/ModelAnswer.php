@@ -12,10 +12,13 @@ final readonly class ModelAnswer
 {
     /**
      * @param list<array<array-key, mixed>> $actions
+     *
+     * @SuppressWarnings("PHPMD.BooleanArgumentFlag")
      */
     public function __construct(
         public string $text,
         public array $actions,
         public bool $invalidActions,
+        public bool $imageMissing = false,
     ) {}
 }

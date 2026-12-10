@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HISTORY, LIMIT, history, restored, stored, withMessage } from '../../../assets/assistant/transcript.js';
+import { HISTORY, LIMIT, MESSAGE_LIMIT, history, restored, stored, withMessage } from '../../../assets/assistant/transcript.js';
 
 const user = (text) => ({ role: 'user', text });
 
@@ -28,6 +28,19 @@ test('sends only the latest turns, with their words and no actions', () => {
     assert.equal(sent.length, HISTORY);
     assert.equal(sent[0].content, '2');
     assert.deepEqual(Object.keys(sent[0]), ['role', 'content']);
+});
+
+test('cuts a turn longer than the endpoint accepts and leaves a visible mark', () => {
+    const sent = history([{ role: 'assistant', text: 'á'.repeat(MESSAGE_LIMIT + 1) }]);
+
+    assert.equal(Array.from(sent[0].content).length, MESSAGE_LIMIT);
+    assert.equal(sent[0].content.endsWith('[… mensaje recortado …]'), true);
+});
+
+test('keeps a turn of exactly the length the endpoint accepts', () => {
+    const text = 'á'.repeat(MESSAGE_LIMIT);
+
+    assert.equal(history([user(text)])[0].content, text);
 });
 
 test('keeps only the words and the role when the conversation is stored', () => {

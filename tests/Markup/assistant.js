@@ -12,7 +12,8 @@ export const LABELS = {
     error: 'Error',
     unavailable: 'Unavailable',
     rateLimited: 'Too many',
-    modelChanged: 'The saved model is gone; it has switched to {model}.',
+    modelChanged: 'The model {model} is no longer available; another one has been chosen.',
+    confirmNewChat: 'Start a new conversation?',
     modelTraits: { tools: 'Tools', vision: 'Sees images', thinking: 'Reasoning' },
     modelIcons: { tools: '🛠', vision: '👁', thinking: '💭' },
     invalid: 'Invalid',
@@ -45,6 +46,7 @@ export const LABELS = {
         reason: 'Reason',
         selection: 'Selection',
         no_vision: 'No vision',
+        image: 'The image could not be attached',
     },
     title: 'Title',
     slug: 'Slug',
@@ -69,7 +71,7 @@ export const assistant = ({ resource = '', form = '', labels = LABELS, children 
 <div data-controller="assistant">
     <button type="button" data-assistant-target="toggle" data-action="assistant#toggle" aria-controls="assistant-panel" aria-expanded="false">Assistant</button>
     <div data-assistant-target="backdrop" data-action="click->assistant#closePanel" class="hidden"></div>
-    <aside id="assistant-panel" data-assistant-target="panel" data-assistant-endpoint="/assistant/chat" data-assistant-csrf="csrf-token" data-assistant-resource="${escapes(resource)}" data-assistant-form="${escapes(form)}" data-assistant-models="/assistant/models" data-assistant-labels="${escapes(JSON.stringify(labels))}" class="hidden">
+    <aside id="assistant-panel" data-assistant-target="panel" data-assistant-endpoint="/assistant/chat" data-assistant-csrf="csrf-token" data-assistant-resource="${escapes(resource)}" data-assistant-form="${escapes(form)}" data-assistant-models="/assistant/models" data-assistant-cancel="/assistant/cancel" data-assistant-cancel-token="cancel-token" data-assistant-labels="${escapes(JSON.stringify(labels))}" class="hidden">
         <div data-assistant-target="resizer" data-action="pointerdown->assistant#startResize keydown->assistant#resizeKey" role="separator" aria-orientation="vertical" aria-label="Resize" aria-valuemin="18" aria-valuemax="40" aria-valuenow="24" tabindex="0"></div>
         <button type="button" data-action="assistant#newChat">New conversation</button>
         <button type="button" data-action="click->assistant#closePanel">Close</button>

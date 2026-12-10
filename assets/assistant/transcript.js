@@ -11,6 +11,11 @@ export const HISTORY = 12;
 /** The turns kept in the panel: older ones are dropped. */
 export const LIMIT = 40;
 
+/** The longest text one turn may carry to the endpoint, as it accepts 8000 characters. */
+export const MESSAGE_LIMIT = 8000;
+
+const CUT = '\n[… mensaje recortado …]';
+
 /**
  * The conversation with one more turn, the oldest dropped when it is full.
  *
@@ -27,7 +32,25 @@ export const withMessage = (messages, message) => [...messages, message].slice(-
  * @param {Message[]} messages
  * @returns {{role: Role, content: string}[]}
  */
-export const history = (messages) => messages.slice(-HISTORY).map(({ role, text }) => ({ role, content: text }));
+export const history = (messages) => messages.slice(-HISTORY).map(({ role, text }) => ({ role, content: shorten(text) }));
+
+/**
+ * A turn as the endpoint accepts it, cut with a visible mark: an answer of
+ * the model may be longer than the 8000 characters a message may carry, and
+ * it must not block every turn after it.
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+const shorten = (text) => {
+    const characters = Array.from(text);
+
+    if (characters.length <= MESSAGE_LIMIT) {
+        return text;
+    }
+
+    return characters.slice(0, MESSAGE_LIMIT - Array.from(CUT).length).join('') + CUT;
+};
 
 /**
  * The conversation as it is kept: words alone, never the actions, which

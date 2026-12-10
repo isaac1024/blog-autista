@@ -10,6 +10,7 @@ use Cms\Assistant\Infrastructure\Image\CmsImageFile;
 use Cms\Image\Domain\ImageRepository;
 use Cms\Tests\Image\Domain\ImageIdMother;
 use Cms\Tests\Image\Domain\ImageMother;
+use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Filesystem\Filesystem;
 
@@ -54,7 +55,7 @@ final class CmsImageFileTest extends KernelTestCase
         $path = $this->directory.'/'.$image->path()->value();
         $this->files->mkdir(\dirname($path));
         file_put_contents($path, 'image');
-        $file = new CmsImageFile(self::getContainer()->get(ImageRepository::class), $this->directory.'/');
+        $file = new CmsImageFile(self::getContainer()->get(ImageRepository::class), new NullLogger(), $this->directory.'/');
 
         self::assertSame($path, $file->path(self::image($id)));
     }
@@ -81,7 +82,7 @@ final class CmsImageFileTest extends KernelTestCase
 
     private function file(): CmsImageFile
     {
-        return new CmsImageFile(self::getContainer()->get(ImageRepository::class), $this->directory);
+        return new CmsImageFile(self::getContainer()->get(ImageRepository::class), new NullLogger(), $this->directory);
     }
 
     private static function image(string $id): ResourceSnapshot

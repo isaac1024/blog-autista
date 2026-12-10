@@ -6,6 +6,7 @@ namespace Cms\Assistant\Infrastructure\Model;
 
 use Cms\Assistant\Application\AssistantUnavailable;
 use Cms\Assistant\Domain\ModelChoice;
+use Psr\Cache\CacheException;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Contracts\Cache\CacheInterface;
 use Symfony\Contracts\Cache\ItemInterface;
@@ -19,7 +20,7 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  */
 final readonly class AvailableModels
 {
-    private const string KEY = 'assistant.models.v2';
+    private const string KEY = 'assistant.models.v3';
 
     private const int KEEPS = 3600;
 
@@ -42,7 +43,7 @@ final readonly class AvailableModels
     {
         try {
             $models = $this->cache->get(self::KEY, $this->read(...));
-        } catch (AssistantUnavailable) { // @phpstan-ignore catch.neverThrown (the read runs inside get(), which hands its exception on)
+        } catch (AssistantUnavailable|CacheException) { // @phpstan-ignore catch.neverThrown (the read runs inside get(), which hands its exception on)
             return [];
         }
 
@@ -96,10 +97,54 @@ final readonly class AvailableModels
      */
     private function ask(): array
     {
-        $tags = $this->http->request('GET', self::url('tags'), self::options())->toArray();
+        $names = $this->names();
+        $requests = [];
+
+        // Every show is started before one is read, so they travel together.
+        foreach ($names as $name) {
+            $requests[] = $this->http->request('POST', self::url('show'), self::options() + ['json' => ['model' => $name]]);
+        }
+
+        $models = [];
+
+        foreach ($names as $index => $name) {
+            try {
+                $show = $requests[$index]->toArray();
+            } catch (\Throwable) {
+                // A model Ollama will not describe is offered; the server
+                // will tell if it cannot answer a conversation.
+                $show = [];
+            }
+
+            $capabilities = \is_array($show['capabilities'] ?? null)
+                ? array_values(array_filter($show['capabilities'], static fn (mixed $capability): bool => \is_string($capability)))
+                : [];
+
+            $choice = new ModelChoice($name, $capabilities);
+
+            if (!$choice->completes()) {
+                continue;
+            }
+
+            $models[] = [
+                'name' => $choice->name,
+                'capabilities' => $choice->capabilities,
+            ];
+        }
+
+        return $models;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function names(): array
+    {
+        $tags = $this->http->request('GET', $this->url('tags'), $this->options())->toArray();
+        $candidates = \is_array($tags['models'] ?? null) ? $tags['models'] : [];
         $names = [];
 
-        foreach (\is_array($tags['models'] ?? null) ? $tags['models'] : [] as $model) {
+        foreach ($candidates as $model) {
             if (\is_array($model) && \is_string($model['name'] ?? null) && '' !== $model['name']) {
                 $names[] = $model['name'];
             }
@@ -108,30 +153,7 @@ final readonly class AvailableModels
         // The provider answers in no steady order; the list and its first stay.
         sort($names, \SORT_STRING);
 
-        $shows = [];
-
-        // Every show is asked before one is read, so they travel together.
-        foreach ($names as $name) {
-            try {
-                $shows[] = $this->http->request('POST', self::url('show'), self::options() + ['json' => ['model' => $name]])->toArray();
-            } catch (\Throwable) {
-                // A model Ollama will not describe is offered, without images.
-                $shows[] = [];
-            }
-        }
-
-        $models = [];
-
-        foreach ($names as $index => $name) {
-            $models[] = [
-                'name' => $name,
-                'capabilities' => \is_array($capabilities = $shows[$index]['capabilities'] ?? null)
-                    ? array_values(array_filter($capabilities, static fn (mixed $capability): bool => \is_string($capability)))
-                    : [],
-            ];
-        }
-
-        return $models;
+        return $names;
     }
 
     private function url(string $path): string
